@@ -1,2 +1,2 @@
 # PreSonus Revelator IO 44 (VID 194f, PID 0424)
-SUBSYSTEM=="usb", ATTR{idVendor}=="194f", ATTR{idProduct}=="0424", MODE="0666", GROUP="plugdev", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTR{idVendor}=="194f", ATTR{idProduct}=="0424", MODE="0666", TAG+="uaccess"

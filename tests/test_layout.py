@@ -1,0 +1,121 @@
+import os
+import unittest
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+from revelator_gui import QApplication, DARK_STYLE, RevelatorMainWindow
+
+
+class LayoutTest(unittest.TestCase):
+    def test_sidebar_resizes_independently_in_dark_mode(self):
+        app = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
+                patch.object(RevelatorMainWindow, "_connect_device"):
+            window = RevelatorMainWindow()
+            window.setStyleSheet(DARK_STYLE)
+            window.resize(1280, 720)
+            window.show()
+            app.processEvents()
+            split = window.sidebar_split
+            sidebar = split.widget(0).widget()
+            layout = sidebar.layout()
+            status_index = layout.indexOf(window.status_lbl)
+            self.assertGreater(status_index, 0)
+            self.assertEqual(layout.itemAt(status_index - 1).widget().title(), "Output Monitoring")
+            self.assertEqual(layout.indexOf(window.reconnect_btn), status_index + 1)
+            self.assertEqual(window.centralWidget().layout().count(), 1)
+            heights = window.mixer_split.sizes()
+            split.moveSplitter(0, 1)
+            narrow = split.sizes()
+            split.moveSplitter(window.width(), 1)
+            wide = split.sizes()
+            self.assertTrue(all(narrow + wide))
+            self.assertLess(narrow[0], wide[0])
+            self.assertGreater(narrow[1], wide[1])
+            self.assertEqual(window.mixer_split.sizes(), heights)
+            window.hide()
+            window.deleteLater()
+
+    def test_fat_channel_stays_visible_across_buses(self):
+        app = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
+                patch.object(RevelatorMainWindow, "_connect_device"):
+            window = RevelatorMainWindow()
+            window.resize(1280, 720)
+            window.show()
+            app.processEvents()
+            self.assertEqual(window.tabs.count(), len(window.BUSES))
+            window.fc_panel.ch_btns[1].click()
+            from PyQt6.QtCore import Qt
+            from PyQt6.QtTest import QTest
+
+            pan = window.pan_knobs[0]
+            with patch.object(window.hw, "set_channel_pan") as set_pan:
+                pan.setValue(75, emit=True)
+                set_pan.assert_called_once_with(0, 0.75)
+                QTest.mouseDClick(pan, Qt.MouseButton.LeftButton)
+                self.assertEqual(pan.value(), 50)
+                set_pan.assert_called_with(0, 0.5)
+            window.gain_knobs[0].setValue(320)
+            window.rev_knobs[4].setValue(-120)
+            with patch.object(window, "_safe") as send:
+                for index in (1, 2, 0):
+                    window.tabs.setCurrentIndex(index)
+                    app.processEvents()
+                    bus = window.BUSES[index][1]
+                    for channel, cid in enumerate((3, 4, 6)):
+                        strip = window.strips[cid, bus]
+                        knobs = (window.gain_knobs[channel], window.rev_knobs[cid],
+                                 window.pan_knobs[channel])
+                        self.assertLess(window.input_controls[cid].geometry().right(), strip.slider.x())
+                        self.assertLess(knobs[0].y(), knobs[1].y())
+                        self.assertLess(knobs[1].y(), knobs[2].y())
+                        for control in knobs:
+                            self.assertTrue(strip.isAncestorOf(control))
+                            self.assertTrue(control.isVisible())
+                    self.assertTrue(window.strips[3, bus].isAncestorOf(window.b48_1))
+                    self.assertEqual(window.gain_knobs[0].value(), 320)
+                    self.assertEqual(window.rev_knobs[4].value(), -120)
+                send.assert_not_called()
+            for index, (_, bus) in enumerate(window.BUSES):
+                window.tabs.setCurrentIndex(index)
+                window.mixer_split.setSizes([0, 720] if index == 0 else [720, 0])
+                app.processEvents()
+                self.assertTrue(all(window.mixer_split.sizes()))
+                self.assertTrue(window.masters[bus].isVisible())
+                self.assertTrue(window.fc_panel.isVisible())
+                self.assertEqual(window.fc_panel.cur_ch, 1)
+            window.hide()
+            window.deleteLater()
+
+    def test_reconnect_after_usb_loss(self):
+        import errno
+        import usb.core
+        from revelator_usb import RevelatorIO44
+
+        app = QApplication.instance() or QApplication([])
+
+        def connect(hw, auto_init):
+            hw.connected = True
+            return True, "Connected"
+
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
+                patch.object(RevelatorIO44, "connect", connect), \
+                patch.object(RevelatorMainWindow, "_read_button_presets"):
+            window = RevelatorMainWindow()
+            self.assertTrue(window.reconnect_btn.isHidden())
+            lost = usb.core.USBError("Device removed", errno=errno.ENODEV)
+            with patch.object(window.hw, "poll_once", side_effect=lost):
+                window.hw._start_polling()
+                window.hw._poll_thread.join(timeout=1)
+            window._update_meters()
+            self.assertFalse(window.reconnect_btn.isHidden())
+            self.assertIn("disconnected", window.status_lbl.text())
+            with patch.object(window.hw, "connect", return_value=(False, "USB error")):
+                window.reconnect_btn.click()
+                self.assertFalse(window.reconnect_btn.isHidden())
+                self.assertIn("USB error", window.status_lbl.text())
+            window.reconnect_btn.click()
+            self.assertTrue(window.reconnect_btn.isHidden())
+            window.deleteLater()

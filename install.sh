@@ -18,6 +18,12 @@ PYTHONPATH="$HOME/.local/share/revelator_control" exec python3 "$HOME/.local/sha
 WRAP
 chmod +x "$BIN_DIR/revelator-control"
 
+cat << 'WRAP' > "$BIN_DIR/revelator-volume"
+#!/usr/bin/env bash
+exec python3 "$HOME/.local/share/revelator_control/revelator_volume.py" "$@"
+WRAP
+chmod +x "$BIN_DIR/revelator-volume"
+
 cat << DESK > "$APPS_DIR/revelator-control.desktop"
 [Desktop Entry]
 Type=Application
@@ -37,14 +43,6 @@ if [[ "$ans_desk" =~ ^[Yy]$ ]]; then
     cp "$APPS_DIR/revelator-control.desktop" "$DESK_DIR/Revelator-Control.desktop"
     chmod +x "$DESK_DIR/Revelator-Control.desktop"
     echo "-> Desktop shortcut created."
-fi
-
-read -p "Do you want to start minimized in the system tray at login? [y/N]: " ans_auto
-if [[ "$ans_auto" =~ ^[Yy]$ ]]; then
-    mkdir -p "$HOME/.config/autostart"
-    sed "s|revelator-control|revelator-control --tray|" "$APPS_DIR/revelator-control.desktop" > "$HOME/.config/autostart/revelator-control.desktop"
-    echo "X-GNOME-Autostart-enabled=true" >> "$HOME/.config/autostart/revelator-control.desktop"
-    echo "-> Autostart enabled."
 fi
 
 echo ""
