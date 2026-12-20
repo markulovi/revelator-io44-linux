@@ -60,10 +60,11 @@ class PresetTest(unittest.TestCase):
                 dialog.reject()
 
             with patch('revelator_gui.read_slot', return_value={'preset_name': 'Test'}), \
-                    patch('revelator_gui.QFileDialog.getSaveFileName', return_value=(str(path), '')):
+                    patch('revelator_gui.QFileDialog.getSaveFileName', return_value=(str(path), '')) as save_file:
                 QTimer.singleShot(500, export)
                 save = next(b for b in window.findChildren(QPushButton) if b.text() == "Save as")
                 next(a for a in save.menu().actions() if a.text() == "Export Device Preset…").trigger()
+            self.assertEqual(save_file.call_args.args[2], "Mic - Test.json")
             self.assertEqual(rows, [28])
             self.assertEqual(json.loads(path.read_text()), {'preset_name': 'Test'})
             window.hw.connected = False

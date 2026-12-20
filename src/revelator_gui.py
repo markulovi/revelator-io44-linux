@@ -11,7 +11,7 @@ from PyQt6.QtWidgets import (
 )
 from PyQt6.QtCore import Qt, QTimer, QSignalBlocker
 from PyQt6.QtGui import QIcon
-from revelator_presets import (SLOTS, read_button, read_slot, slot_label, user_slots,
+from revelator_presets import (SLOTS, read_button, read_slot, slot_label, slot_location, user_slots,
                                assign_button, store_preset, prepare_preset)
 from revelator_usb import RevelatorIO44
 from revelator_volume import VolumeService
@@ -653,8 +653,11 @@ class RevelatorMainWindow(QMainWindow):
 
         def save():
             slot, preset = presets[listing.currentRow()]
+            bank, kind, index = slot_location(slot)
+            name = preset["preset_name"].strip().replace("/", "_").replace("\\", "_").replace("\0", "_")
+            name = name or f"{kind} {index + 1}"
             path, _ = QFileDialog.getSaveFileName(
-                dialog, "Export channel preset", f"io44-slot-{slot}.json", "JSON (*.json)")
+                dialog, "Export channel preset", f"{CHANNELS[bank]} - {name}.json", "JSON (*.json)")
             if path:
                 try:
                     content = json.dumps(preset, indent=2, allow_nan=False)

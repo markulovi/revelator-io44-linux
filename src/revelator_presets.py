@@ -18,9 +18,14 @@ MEMORY = struct.Struct('<4sI4sIHIBHI')
 BLOCK_SIZE = 2028
 
 
-def slot_label(slot):
+def slot_location(slot):
     kind, start, count = ('Factory', 0, 8) if slot < 16 else ('User', 16, 6)
     bank, index = divmod(slot - start, count)
+    return bank, kind, index
+
+
+def slot_label(slot):
+    bank, kind, index = slot_location(slot)
     channel = "Mic/Inst" if bank == 0 else "Headset"
     return f'{channel} · {kind} {index + 1} (ID {slot})'
 
