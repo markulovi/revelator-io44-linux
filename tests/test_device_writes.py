@@ -123,8 +123,13 @@ class DeviceWriteTest(unittest.TestCase):
                 expected.update({"Store", "Assign"})
             self.assertEqual(set(buttons), expected)
             with patch.object(w, "_save_preset") as save:
-                buttons["Save as"].click()
+                actions = buttons["Save as"].menu().actions()
+                next(a for a in actions if a.text() == "Save Local Preset…").trigger()
                 save.assert_called_once_with(channel)
+            with patch("revelator_gui.QFileDialog.getOpenFileName", return_value=("input.json", "")), \
+                    patch.object(w, "_load_channel") as load:
+                next(a for a in actions if a.text() == "Load local preset…").trigger()
+                load.assert_called_once_with(channel, "input.json")
             if channel == 1:
                 headset = buttons
 

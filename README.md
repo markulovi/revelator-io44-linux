@@ -42,8 +42,6 @@ USB status appears below the headset source controls. After a disconnect, plug t
 
 Each of the three mixes has its own faders, mutes and master level. Choose **Main Out (Line 1/2)**, **Stream Mix A** or **Stream Mix B** as the headset source. To make a separate headphone mix, select a stream mix and adjust its faders, including **Reverb Ret**.
 
-**Mixer → Reset Mixer to 0 dB** unmutes and resets the master, Mic 1 and Playback faders on all three mixes. Other input faders stay unchanged.
-
 * **Shared input controls** apply across mixes. Mic 1, Headset and stereo Line In 3/4 have gain, pan, reverb send and Fat Channel bypass. Mic 1 also has +48 V phantom power. The wheel adjusts gain and reverb in 0.1 dB steps. Double-click to restore the control's default, such as center for pan or off for reverb send.
 * **Monitor**, **Headphones** and **Mic ↔ Playback** follow the device and are excluded from session recall. Select **Main Out** as the headset source to hear the blend. At center, Mic 1 and Playback use their fader levels. Turning toward −100% attenuates Playback and turning toward +100% attenuates Mic 1. The app adjusts only those two Main Out sends. Keep it running to follow front-panel changes.
 * **Meters** show input, return and output levels with peak hold. The Mic 1 compressor meter estimates up to 30 dB of gain reduction from device status. Its calibration is provisional.
@@ -63,16 +61,16 @@ Switching **Type** retains edits per input until you load another preset or rest
 
 ## Channel presets
 
-Choose a preset beside an input. **Factory** and **User** entries appear as the device scan progresses. **Local** and **Open channel JSON…** load a single channel. An asterisk marks edits.
+Choose a preset beside an input. For Mic or Headset, choose **Load device presets…** and reopen the menu after the scan to see presets in order of **Button**, **User**, **Factory**, then **Local**. The app remembers them until reconnect. Use **Save as → Load local preset…** to load a single channel from a file. An asterisk marks edits.
 
 | Action | Effect |
 | --- | --- |
 | Choose Factory, User or a file | Apply compatible processing to the selected input. Unsupported compressor and EQ models and Voice FX are skipped. |
 | Choose Button | Recall one of the selected mic's two front-panel positions. The selection follows physical button changes. |
-| Save as | Write a local JSON file under `~/.config/revelator_io44/presets/` in `Mic/`, `Headset/` or `Line/`. |
+| Save as → Save Local Preset… | Write a local JSON file under `~/.config/revelator_io44/presets/` in `Mic/`, `Headset/` or `Line/`. |
 | Store | Save to one of six user slots for Mic or Headset. Factory slots are read-only. |
 | Assign | Select a front-panel position, apply the processing live and save an independent copy there. Later edits to a user slot do not update the button. |
-| Mixer → Export Device Preset… | Export a device slot without recalling it. |
+| Save as → Export Device Preset… | Export a device slot without recalling it. |
 
 **Assign changes live audio.** Button writes have been tested in simulation only. Presets with active Voice FX or unsupported processors can be stored but cannot be assigned. The app asks before overwriting an occupied destination and backs up readable device presets under `~/.config/revelator_io44/backups/`. It verifies device writes by reading the destination again. Allow a few seconds. If verification fails, reconnect and check the destination before retrying.
 

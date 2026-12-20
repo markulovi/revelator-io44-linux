@@ -57,6 +57,27 @@ class ChannelTest(unittest.TestCase):
         self.w.hw.disconnect()
         self.w.deleteLater()
 
+    def test_load_device_presets_on_demand(self):
+        local = self.w.library.directory(1) / "Local.json"
+        write_json(local, self.doc)
+        self.w._refresh_presets()
+        combo = self.w.selectors[1]
+        with patch("revelator_gui.read_slot", return_value=self.doc) as read:
+            combo.activated.emit(combo.findData("scan"))
+            read.assert_not_called()
+            self.assertTrue(self.w.scan_timer.isActive())
+            for _ in range(15):
+                self.w._scan_slot()
+            self.assertEqual([call.args[1] for call in read.call_args_list],
+                             [*range(22, 28), *range(8, 16)])
+        self.assertFalse(self.w.scan_timer.isActive())
+        self.assertEqual(combo.currentData(), 2)
+        self.assertEqual(combo.findData("scan"), -1)
+        self.assertEqual([combo.itemData(i) for i in range(combo.count())],
+                         [2, 3, *[f"device:{i}" for i in (*range(22, 28), *range(8, 16))], str(local)])
+        self.assertGreaterEqual(self.w.selectors[0].findData("scan"), 0)
+        self.send.assert_not_called()
+
     def test_load_edit_save(self):
         before = self.w._collect_state()
         self.w.bank = {0: self.doc, 22: self.doc}

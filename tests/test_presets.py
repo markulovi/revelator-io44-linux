@@ -46,6 +46,7 @@ class PresetTest(unittest.TestCase):
         with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
                 patch.object(RevelatorMainWindow, '_connect_device'):
             window = RevelatorMainWindow()
+            self.assertIsNone(window.menuWidget())
             window.hw.connected = True
             path = Path(home) / 'channel.json'
             rows = []
@@ -61,8 +62,8 @@ class PresetTest(unittest.TestCase):
             with patch('revelator_gui.read_slot', return_value={'preset_name': 'Test'}), \
                     patch('revelator_gui.QFileDialog.getSaveFileName', return_value=(str(path), '')):
                 QTimer.singleShot(500, export)
-                menu = next(action.menu() for action in window.menuBar().actions() if action.text() == "Mixer")
-                next(action for action in menu.actions() if action.text() == "Export Device Preset…").trigger()
+                save = next(b for b in window.findChildren(QPushButton) if b.text() == "Save as")
+                next(a for a in save.menu().actions() if a.text() == "Export Device Preset…").trigger()
             self.assertEqual(rows, [28])
             self.assertEqual(json.loads(path.read_text()), {'preset_name': 'Test'})
             window.hw.connected = False

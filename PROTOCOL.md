@@ -10,7 +10,7 @@ This guide describes the Linux implementation, based on USB captures and the beh
 
 What happens next depends on the client.
 
-* **Control panel** — On connect or reconnect, the app issues a series of control reads, drains pending replies and optionally replays the packet bodies in `~/.config/revelator_io44/unlock_59.json`. The installer supplies no capture file. If present, its contents are sent to the device, so only use a trusted capture. The app attempts to turn off Voice FX, reads initial status and starts polling. The GUI reads button presets, restores saved session settings and scans user slots before factory slots.
+* **Control panel** — On connect or reconnect, the app issues a series of control reads, drains pending replies and optionally replays the packet bodies in `~/.config/revelator_io44/unlock_59.json`. The installer supplies no capture file. If present, its contents are sent to the device, so only use a trusted capture. The app attempts to turn off Voice FX, reads initial status and starts polling. The GUI reads button presets, restores saved session settings and waits for a preset request. Loading a mic’s library scans its six user slots before its eight factory slots.
 * **[Preset diagnostic](src/revelator_presets.py)** — Claims the interface, drains pending replies and reads preset memory. It skips startup writes and background polling.
 * **[Volume helper](src/revelator_volume.py)** — For io44 headphone adjustments, the helper uses the running panel over session D-Bus. When running alone it claims USB, reads the current level, adjusts it and disconnects.
 

@@ -4,7 +4,7 @@ from pathlib import Path
 from revelator_library import ChannelLibrary, CHANNELS, validate, write_json
 import sys, os, json, struct
 from PyQt6.QtWidgets import (
-    QDialogButtonBox, QFormLayout, QLineEdit,
+    QDialogButtonBox, QFormLayout, QLineEdit, QMenu,
     QDialog, QFileDialog, QListWidget, QMessageBox, QSplitter, QScrollArea,
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QTabWidget, QGroupBox, QComboBox, QInputDialog, QFrame, QRadioButton, QButtonGroup
@@ -100,6 +100,8 @@ class RevelatorMainWindow(QMainWindow):
             print(f"Preset migration failed: {error}", file=sys.stderr)
         self.bank = {}
         self.overrides = {}
+        self.scanned_channels = set()
+        self.scanning_channel = None
         self.scan_timer = QTimer(self)
         self.scan_timer.timeout.connect(self._scan_slot)
         self.masters: dict[int, ChannelStrip] = {}
@@ -122,10 +124,6 @@ class RevelatorMainWindow(QMainWindow):
         self._save_timer.start(400)
 
     def _build_ui(self):
-        mixer_menu = self.menuBar().addMenu("Mixer")
-        mixer_menu.addAction("Export Device Preset…", self._device_presets)
-        mixer_menu.addAction("Reset Mixer to 0 dB", self._apply_default_routing)
-
         root = QWidget(); self.setCentralWidget(root)
         main_layout = QVBoxLayout(root)
 
@@ -211,8 +209,11 @@ class RevelatorMainWindow(QMainWindow):
             combo.activated.connect(lambda index, c=hw_ch: self._choose_preset(c, index))
             gl.addWidget(combo)
             save = QPushButton("Save as")
-            save.setToolTip("Save a local channel preset")
-            save.clicked.connect(lambda _, c=hw_ch: self._save_preset(c))
+            save_menu = QMenu(save)
+            save_menu.addAction("Save Local Preset…", lambda checked=False, c=hw_ch: self._save_preset(c))
+            save_menu.addAction("Load local preset…", lambda checked=False, c=hw_ch: self._open_channel(c))
+            save_menu.addAction("Export Device Preset…", self._device_presets)
+            save.setMenu(save_menu)
             row.addWidget(save)
             if hw_ch < 2:
                 store = QPushButton("Store")
@@ -396,6 +397,8 @@ class RevelatorMainWindow(QMainWindow):
 
     def _connect_device(self, initial: bool = False):
         self.scan_timer.stop()
+        self.scanned_channels.clear()
+        self.scanning_channel = None
         self.bank.clear()
         self.overrides.clear()
         self._blend_percent = None
@@ -414,20 +417,6 @@ class RevelatorMainWindow(QMainWindow):
 
         self._refresh_presets()
         self._update_meters()
-        if ok:
-            self.pending_slots = iter([*SLOTS[16:], *SLOTS[:16]])
-            self.scan_timer.start(40)
-
-    def _apply_default_routing(self):
-        for mix_id in (0, 1, 2):
-            mst = self.masters.get(mix_id)
-            if mst:
-                mst.mute_btn.setChecked(False); mst.slider.setValue(0)
-            for in_id in (0, 3):
-                st = self.strips.get((in_id, mix_id))
-                if st:
-                    st.mute_btn.setChecked(False); st.slider.setValue(0)
-        self._schedule_save()
 
     def _set_monitor_blend(self, value):
         self.hw.set_monitor_blend(value)
@@ -686,14 +675,20 @@ class RevelatorMainWindow(QMainWindow):
         slot = next(self.pending_slots, None)
         if slot is None or not self.hw.connected:
             self.scan_timer.stop()
+            if slot is None and self.hw.connected:
+                self.scanned_channels.add(self.scanning_channel)
+            self.scanning_channel = None
             self._refresh_presets()
             return
         try:
             preset = read_slot(self.hw, slot)
             if preset["preset_name"] != "/empty/":
                 self.bank[slot] = preset
+            else:
+                self.bank.pop(slot, None)
         except (OSError, RuntimeError, ValueError) as error:
             self.scan_timer.stop()
+            self.scanning_channel = None
             self._refresh_presets()
             self.status_lbl.setText(f"Preset scan stopped at {slot}: {error}")
 
@@ -703,12 +698,18 @@ class RevelatorMainWindow(QMainWindow):
             while combo.count() > first:
                 combo.removeItem(first)
             if first:
-                for base, count, label in [(0, 8, "Factory"), (16, 6, "User")]:
+                for base, count, label in [(16, 6, "User"), (0, 8, "Factory")]:
                     start = base + ch * count
                     for slot in range(start, start + count):
                         if slot in self.bank:
                             name = self.bank[slot]["preset_name"]
                             combo.addItem(f"{label} {slot-start+1} · {name}", f"device:{slot}")
+                if self.hw.connected and ch not in self.scanned_channels:
+                    if self.scanning_channel is None:
+                        combo.addItem("Load device presets…", "scan")
+                    else:
+                        combo.addItem(f"Reading {CHANNELS[self.scanning_channel]} presets…", "busy")
+                        combo.model().item(combo.count() - 1).setEnabled(False)
             for path in self.library.files(ch):
                 combo.addItem(f"Local · {path.stem}", str(path))
             key = self.overrides.get(ch)
@@ -717,7 +718,6 @@ class RevelatorMainWindow(QMainWindow):
                     combo.addItem(f"Session · {self.fc_panel.presets[ch]['preset_name']}", key)
                 else:
                     combo.addItem(f"File · {Path(key).stem}", key)
-            combo.addItem("Open channel JSON…", "open")
             self._restore_selection(ch)
 
     def _restore_selection(self, ch):
@@ -741,16 +741,32 @@ class RevelatorMainWindow(QMainWindow):
             self._select_mic_preset(ch, index)
             self._restore_selection(ch)
             return
-        if key == "open":
-            key, _ = QFileDialog.getOpenFileName(self, "Open channel preset", "", "JSON (*.json)")
+        if key == "scan":
+            self.scanning_channel = ch
+            self.pending_slots = iter([*user_slots(ch), *range(8 * ch, 8 * ch + 8)])
+            self.scan_timer.start(40)
+            self._refresh_presets()
+            return
         if key:
             self._load_channel(ch, key)
         self._restore_selection(ch)
 
+    def _open_channel(self, ch):
+        key, _ = QFileDialog.getOpenFileName(self, "Open channel preset", "", "JSON (*.json)")
+        if key:
+            self._load_channel(ch, key)
+
     def _load_channel(self, ch, key):
         try:
             if key.startswith("device:"):
-                doc = self.bank[int(key.split(":")[1])]
+                slot = int(key.split(":")[1])
+                doc = self.bank.get(slot)
+                if doc is None:
+                    # A restored session can be selected before the first scan.
+                    doc = read_slot(self.hw, slot)
+                    if doc["preset_name"] == "/empty/":
+                        raise ValueError("This device preset is empty.")
+                    self.bank[slot] = doc
             else:
                 doc = json.loads(Path(key).read_text())
             missing = self.fc_panel.apply_channel(ch, doc, self._send_channel_packet)

@@ -105,6 +105,7 @@ class LayoutTest(unittest.TestCase):
                 patch.object(RevelatorMainWindow, "_read_button_presets"):
             window = RevelatorMainWindow()
             self.assertTrue(window.reconnect_btn.isHidden())
+            self.assertFalse(window.scan_timer.isActive())
             lost = usb.core.USBError("Device removed", errno=errno.ENODEV)
             with patch.object(window.hw, "poll_once", side_effect=lost):
                 window.hw._start_polling()
@@ -118,4 +119,5 @@ class LayoutTest(unittest.TestCase):
                 self.assertIn("USB error", window.status_lbl.text())
             window.reconnect_btn.click()
             self.assertTrue(window.reconnect_btn.isHidden())
+            self.assertFalse(window.scan_timer.isActive())
             window.deleteLater()

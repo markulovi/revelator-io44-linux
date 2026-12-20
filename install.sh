@@ -36,19 +36,29 @@ Categories=AudioVideo;Audio;Mixer;
 DESK
 
 echo ""
-read -p "Do you want to create a Desktop shortcut? [y/N]: " ans_desk
-if [[ "$ans_desk" =~ ^[Yy]$ ]]; then
-    DESK_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
-    mkdir -p "$DESK_DIR"
-    cp "$APPS_DIR/revelator-control.desktop" "$DESK_DIR/Revelator-Control.desktop"
-    chmod +x "$DESK_DIR/Revelator-Control.desktop"
-    echo "-> Desktop shortcut created."
+DESK_DIR=$(xdg-user-dir DESKTOP 2>/dev/null || echo "$HOME/Desktop")
+SHORTCUT="$DESK_DIR/Revelator-Control.desktop"
+if [[ -f "$SHORTCUT" ]]; then
+    echo "-> Desktop shortcut already exists."
+else
+    read -p "Do you want to create a Desktop shortcut? [y/N]: " ans_desk
+    if [[ "$ans_desk" =~ ^[Yy]$ ]]; then
+        mkdir -p "$DESK_DIR"
+        cp "$APPS_DIR/revelator-control.desktop" "$SHORTCUT"
+        chmod +x "$SHORTCUT"
+        echo "-> Desktop shortcut created."
+    fi
 fi
 
 echo ""
-echo "Installing udev rule (requires sudo password)..."
-sudo cp udev/99-presonus-revelator.rules /etc/udev/rules.d/
-sudo udevadm control --reload-rules && sudo udevadm trigger
+RULE=99-presonus-revelator.rules
+if cmp -s "udev/$RULE" "/etc/udev/rules.d/$RULE"; then
+    echo "udev rule is already up to date."
+else
+    echo "Installing udev rule (requires sudo password)..."
+    sudo cp "udev/$RULE" /etc/udev/rules.d/
+    sudo udevadm control --reload-rules && sudo udevadm trigger
+fi
 
 echo ""
 echo "Installation complete! Make sure Python dependencies are installed:"
