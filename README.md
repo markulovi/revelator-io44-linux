@@ -40,6 +40,8 @@ Unplug and reconnect the io44 so the new rule takes effect. Launch **Revelator C
 
 USB status appears below the headset source controls. After a disconnect, plug the interface back in and click **Reconnect USB**. Closing the window quits the app and releases USB. Minimize the window to keep the mixer running.
 
+On KDE Plasma, the AppImage uses the system Plasma theme plugin when the installed Qt version matches the bundled version exactly. If the plugin is missing or the versions differ, the AppImage uses its bundled Qt defaults. The installed Python version of the app uses system Qt directly.
+
 ## Mixing and monitoring
 
 Each of the three mixes has its own faders, mutes and master level. Choose **Main Out (Line 1/2)**, **Stream Mix A** or **Stream Mix B** as the headset source. To make a separate headphone mix, select a stream mix and adjust its faders, including **Reverb Ret**.

@@ -9,7 +9,7 @@ from PyQt6.QtWidgets import (
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QTabWidget, QGroupBox, QComboBox, QInputDialog, QFrame, QRadioButton, QButtonGroup
 )
-from PyQt6.QtCore import Qt, QTimer, QSignalBlocker
+from PyQt6.QtCore import Qt, QTimer, QSignalBlocker, qVersion
 from PyQt6.QtGui import QIcon
 from revelator_presets import (SLOTS, read_button, read_slot, slot_label, slot_location, user_slots,
                                assign_button, store_preset, prepare_preset)
@@ -871,11 +871,31 @@ class RevelatorMainWindow(QMainWindow):
         QApplication.quit()
 
 
+def _configure_kde_theme():
+    if "KDE" not in os.environ.get("XDG_CURRENT_DESKTOP", "").upper().split(":"):
+        return
+
+    # PyInstaller replaces QT_PLUGIN_PATH. Keep its plugins first, and only
+    # use host integration built for the same Qt release as the bundle.
+    for lib in map(Path, ("/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu")):
+        plugins = lib / "qt6/plugins"
+        if not (lib / f"libQt6Core.so.{qVersion()}").is_file():
+            continue
+        if not (plugins / "platformthemes/KDEPlasmaPlatformTheme6.so").is_file():
+            continue
+        bundled = os.environ.get("QT_PLUGIN_PATH")
+        os.environ["QT_PLUGIN_PATH"] = os.pathsep.join(filter(None, (bundled, str(plugins))))
+        os.environ.setdefault("QT_QPA_PLATFORMTHEME", "kde")
+        break
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["--volume"]:
         from revelator_volume import main as volume_main
         sys.exit(volume_main(sys.argv[2:], prog=f"{Path(sys.argv[0]).name} --volume"))
 
+    if getattr(sys, "frozen", False):
+        _configure_kde_theme()
     QApplication.setDesktopFileName("revelator-control")
     app = QApplication(sys.argv)
     w = RevelatorMainWindow()
