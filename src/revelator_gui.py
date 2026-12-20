@@ -925,6 +925,10 @@ class RevelatorMainWindow(QMainWindow):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["--volume"]:
+        from revelator_volume import main as volume_main
+        sys.exit(volume_main(sys.argv[2:], prog=f"{Path(sys.argv[0]).name} --volume"))
+
     QApplication.setDesktopFileName("revelator-control")
     app = QApplication(sys.argv); app.setStyleSheet(DARK_STYLE)
     w = RevelatorMainWindow()

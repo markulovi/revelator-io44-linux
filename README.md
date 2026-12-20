@@ -92,6 +92,14 @@ python3 src/revelator_presets.py --export channels.json  # New file keyed by pop
 
 The installer adds `~/.local/bin/revelator-volume`. It needs `pactl` with JSON support (PipeWire with PulseAudio compatibility or PulseAudio). Run `~/.local/bin/revelator-volume check` to see which output it will control without changing the volume.
 
+With the AppImage, use the same commands through `--volume`. The helper still needs `pactl` on the host. For keyboard shortcuts, use the absolute path to the AppImage followed by `--volume up` or `--volume down`.
+
+```bash
+./dist/Revelator-Control-x86_64.AppImage --volume check
+./dist/Revelator-Control-x86_64.AppImage --volume up
+./dist/Revelator-Control-x86_64.AppImage --volume down
+```
+
 In KDE System Settings → Keyboard → Shortcuts, add two command shortcuts. Use the full path to each command if needed.
 
 | Key | Command |

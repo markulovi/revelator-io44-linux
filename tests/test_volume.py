@@ -33,3 +33,32 @@ class VolumeTest(unittest.TestCase):
             run.side_effect = [FileNotFoundError(), None]
             volume.desktop_volume("up")
             self.assertEqual(run.call_args.args[0][-2:], ["@DEFAULT_AUDIO_SINK@", "5%+"])
+
+    def test_cli_headphones_and_check(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as runtime, \
+                patch.dict(volume.os.environ, XDG_RUNTIME_DIR=runtime), \
+                patch.object(volume, "QCoreApplication"), \
+                patch.object(volume, "is_revelator_default", return_value=True), \
+                patch.object(volume, "headphones", return_value=42) as phones, \
+                patch.object(volume, "desktop_volume") as desktop, \
+                patch("builtins.print") as output:
+            volume.main(["check"])
+            output.assert_called_once_with("Revelator io44 headphones")
+            phones.assert_not_called()
+            for direction, delta in (("up", 2), ("down", -2)):
+                volume.main([direction])
+                phones.assert_called_with(delta)
+            desktop.assert_not_called()
+
+    def test_host_commands_use_original_library_path(self):
+        with patch.object(volume.sys, "frozen", True, create=True), \
+                patch.object(volume.sys, "_MEIPASS", "/bundle", create=True), \
+                patch.dict(volume.os.environ, clear=True, LD_LIBRARY_PATH="/bundle",
+                           QT_PLUGIN_PATH="/bundle/plugins"):
+            self.assertNotIn("LD_LIBRARY_PATH", volume.host_environment())
+            volume.os.environ["LD_LIBRARY_PATH_ORIG"] = "/host"
+            env = volume.host_environment()
+            self.assertEqual(env["LD_LIBRARY_PATH"], "/host")
+            self.assertNotIn("QT_PLUGIN_PATH", env)
+            self.assertEqual(volume.os.environ["LD_LIBRARY_PATH"], "/bundle")

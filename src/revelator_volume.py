@@ -16,9 +16,25 @@ SERVICE = "io.github.RevelatorIO44.Volume"
 PATH = "/Volume"
 
 
+def host_environment():
+    """Keep PyInstaller's bundled libraries out of host audio commands."""
+    env = os.environ.copy()
+    if getattr(sys, "frozen", False):
+        original = env.pop("LD_LIBRARY_PATH_ORIG", None)
+        if original is None:
+            env.pop("LD_LIBRARY_PATH", None)
+        else:
+            env["LD_LIBRARY_PATH"] = original
+        # PyInstaller can point host Qt tools at bundled plugins.
+        for key in ("QT_PLUGIN_PATH", "QML2_IMPORT_PATH"):
+            if sys._MEIPASS in env.get(key, ""):
+                env.pop(key)
+    return env
+
+
 def is_revelator_default():
-    default = subprocess.check_output(["pactl", "get-default-sink"], text=True).strip()
-    sinks = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sinks"]))
+    default = subprocess.check_output(["pactl", "get-default-sink"], text=True, env=host_environment()).strip()
+    sinks = json.loads(subprocess.check_output(["pactl", "-f", "json", "list", "sinks"], env=host_environment()))
     for sink in sinks:
         if sink["name"] == default:
             props = sink["properties"]
@@ -32,11 +48,11 @@ def desktop_volume(direction):
     try:
         subprocess.run(["qdbus6", "org.kde.kglobalaccel", "/component/kmix",
                         "org.kde.kglobalaccel.Component.invokeShortcut", action],
-                       check=True, stderr=subprocess.DEVNULL)
+                       env=host_environment(), check=True, stderr=subprocess.DEVNULL)
     except (FileNotFoundError, subprocess.CalledProcessError):
         step = "5%+" if direction == "up" else "5%-"
         subprocess.run(["wpctl", "set-volume", "-l", "1.0", "@DEFAULT_AUDIO_SINK@", step],
-                       check=True)
+                       env=host_environment(), check=True)
 
 
 class VolumeService(QObject):
@@ -81,10 +97,10 @@ def headphones(delta):
         hw.disconnect()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def main(argv=None, *, prog=None):
+    parser = argparse.ArgumentParser(prog=prog, description=__doc__)
     parser.add_argument("direction", choices=("up", "down", "check"))
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     app = QCoreApplication(sys.argv)
     try:
         # Serialize bursts of key repeats, including standalone USB access.
