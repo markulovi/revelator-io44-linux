@@ -118,17 +118,17 @@ class DeviceWriteTest(unittest.TestCase):
         w.fc_panel.show_button(1, self.preset)
         for channel, selector in w.selectors.items():
             buttons = {b.text(): b for b in selector.parentWidget().findChildren(QPushButton)}
-            expected = {"Save as", "FX On" if w.fat_btns[channel].isChecked() else "FX Off"}
+            expected = {"Save As", "FX On" if w.fat_btns[channel].isChecked() else "FX Off"}
             if channel < 2:
                 expected.update({"Store", "Assign"})
             self.assertEqual(set(buttons), expected)
             with patch.object(w, "_save_preset") as save:
-                actions = buttons["Save as"].menu().actions()
-                next(a for a in actions if a.text() == "Save Local Preset…").trigger()
+                actions = buttons["Save As"].menu().actions()
+                next(a for a in actions if a.text() == "Save Local Preset").trigger()
                 save.assert_called_once_with(channel)
             with patch("revelator_gui.QFileDialog.getOpenFileName", return_value=("input.json", "")), \
                     patch.object(w, "_load_channel") as load:
-                next(a for a in actions if a.text() == "Load local preset…").trigger()
+                next(a for a in actions if a.text() == "Load Local Preset").trigger()
                 load.assert_called_once_with(channel, "input.json")
             if channel == 1:
                 headset = buttons

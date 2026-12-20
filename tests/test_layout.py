@@ -4,16 +4,39 @@ from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
-from revelator_gui import QApplication, DARK_STYLE, RevelatorMainWindow
+from revelator_gui import QApplication, RevelatorMainWindow
 
 
 class LayoutTest(unittest.TestCase):
-    def test_sidebar_resizes_independently_in_dark_mode(self):
+    def test_dial_drag_uses_only_vertical_distance(self):
+        from PyQt6.QtCore import QPoint, Qt
+        from PyQt6.QtTest import QTest
+        from revelator_widgets import ResetDial
+
+        app = QApplication.instance() or QApplication([])
+        dial = ResetDial(50)
+        dial.setRange(0, 100)
+        dial.setValue(50)
+        dial.resize(48, 48)
+        dial.show()
+        changes = []
+        dial.valueChanged.connect(changes.append)
+        QTest.mousePress(dial, Qt.MouseButton.LeftButton, pos=QPoint(5, 24))
+        QTest.mouseMove(dial, QPoint(42, 24))
+        self.assertEqual(changes, [])
+        QTest.mouseMove(dial, QPoint(42, 11))
+        QTest.mouseMove(dial, QPoint(5, 11))
+        QTest.mouseMove(dial, QPoint(24, 37))
+        QTest.mouseRelease(dial, Qt.MouseButton.LeftButton, pos=QPoint(42, 37))
+        self.assertEqual(changes, [60, 40])
+        self.assertFalse(dial.isSliderDown())
+        dial.close()
+
+    def test_sidebar_resizes_independently(self):
         app = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
                 patch.object(RevelatorMainWindow, "_connect_device"):
             window = RevelatorMainWindow()
-            window.setStyleSheet(DARK_STYLE)
             window.resize(1280, 720)
             window.show()
             app.processEvents()
@@ -23,7 +46,8 @@ class LayoutTest(unittest.TestCase):
             status_index = layout.indexOf(window.status_lbl)
             self.assertGreater(status_index, 0)
             self.assertEqual(layout.itemAt(status_index - 1).widget().title(), "Output Monitoring")
-            self.assertEqual(layout.indexOf(window.reconnect_btn), status_index + 1)
+            self.assertEqual(layout.indexOf(window.preset_warning), status_index + 1)
+            self.assertEqual(layout.indexOf(window.reconnect_btn), status_index + 2)
             self.assertEqual(window.centralWidget().layout().count(), 1)
             heights = window.mixer_split.sizes()
             split.moveSplitter(0, 1)
@@ -46,15 +70,18 @@ class LayoutTest(unittest.TestCase):
             window.show()
             app.processEvents()
             self.assertEqual(window.tabs.count(), len(window.BUSES))
-            window.fc_panel.ch_btns[1].click()
-            from PyQt6.QtCore import Qt
+            window.fc_panel.channel_tabs.setCurrentIndex(1)
+            from PyQt6.QtCore import QPoint, Qt
             from PyQt6.QtTest import QTest
 
             pan = window.pan_knobs[0]
             with patch.object(window.hw, "set_channel_pan") as set_pan:
                 pan.setValue(75, emit=True)
                 set_pan.assert_called_once_with(0, 0.75)
-                QTest.mouseDClick(pan, Qt.MouseButton.LeftButton)
+                pos = QPoint(42, 24)
+                QTest.mouseClick(pan.dial, Qt.MouseButton.LeftButton, pos=pos)
+                QTest.mouseDClick(pan.dial, Qt.MouseButton.LeftButton, pos=pos)
+                QTest.mouseRelease(pan.dial, Qt.MouseButton.LeftButton, pos=pos)
                 self.assertEqual(pan.value(), 50)
                 set_pan.assert_called_with(0, 0.5)
             window.gain_knobs[0].setValue(320)

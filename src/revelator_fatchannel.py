@@ -3,9 +3,9 @@ import math
 from revelator_library import from_legacy, validate
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QTabWidget, QDoubleSpinBox, QGridLayout, QGroupBox,
-    QLabel, QPushButton, QButtonGroup, QScrollArea, QProgressBar, QComboBox
+    QLabel, QPushButton, QScrollArea, QProgressBar, QComboBox
 )
-from PyQt6.QtCore import Qt, QSignalBlocker
+from PyQt6.QtCore import Qt, QSignalBlocker, pyqtSignal
 from revelator_widgets import ResetSlider
 from revelator_dsp import (
     eq_model, model_eq_bands, build_processor_order, EQ_FREQUENCIES,
@@ -146,6 +146,8 @@ def channel_packets(ch, preset):
 
 
 class FatChannelPanel(QWidget):
+    warning_changed = pyqtSignal(int, str)
+
     def __init__(self, send_payload_cb, on_state_changed_cb):
         super().__init__()
         self.send_payload = send_payload_cb
@@ -291,7 +293,8 @@ class FatChannelPanel(QWidget):
         section, band = self.section, self.band
         group, card = self.group, self.card
         parameter = f"{section}.{field}"
-        widget.setObjectName(parameter if display else "fatBtn")
+        if display:
+            widget.setObjectName(parameter)
         widget.setProperty("parameter", parameter)
         if display is None:
             def display(value):
@@ -322,46 +325,30 @@ class FatChannelPanel(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(3, 3, 3, 3)
         self.cards, self.bindings = [], []
-        self.setStyleSheet("""
-            QDoubleSpinBox { background: #101923; color: #80d5ff; padding: 3px;
-                border: 1px solid #30445a; border-radius: 4px; }
-            QDoubleSpinBox:focus { border-color: #80d5ff; }
-            QPushButton#fatBtn:checked { background: #145579; border-color: #34b5de; }
-            QGroupBox QLabel { background: transparent; }
-            QGroupBox:disabled { color: #798797; }
-        """)
-        sel_bar = QHBoxLayout()
-        sel_bar.addWidget(QLabel("<b>FAT CHANNEL</b>"))
-        self.ch_group = QButtonGroup(self)
-        self.ch_btns = {}
-        for cid, name in enumerate(("Mic", "Headset", "Line 3/4")):
-            button = QPushButton(name)
-            button.setCheckable(True)
-            button.setObjectName("fatBtn")
-            self.ch_group.addButton(button, cid)
-            self.ch_btns[cid] = button
-            sel_bar.addWidget(button)
-        self.ch_btns[0].setChecked(True)
-        self.ch_group.idClicked.connect(self._switch_channel)
-        self.sources = {}
-        self.source = QLabel()
-        self.source.setWordWrap(True)
-        self.source.setTextFormat(Qt.TextFormat.PlainText)
-        sel_bar.addWidget(self.source, 1)
-        outer.addLayout(sel_bar)
+        self.channel_tabs = QTabWidget()
+        outer.addWidget(self.channel_tabs)
+        for name in ("Mic", "Headset", "Line 3/4"):
+            channel = QWidget()
+            layout = QVBoxLayout(channel)
+            layout.setContentsMargins(0, 0, 0, 0)
+            self.channel_tabs.addTab(channel, name)
+
+        # Share one editor so switching inputs keeps the active processing tab.
+        self.device_warnings = {}
         self.pages = QTabWidget()
-        outer.addWidget(self.pages)
-        page = self._page("Filter && gate")
-        self._card(page, "High-pass filter", "filter", "HPF")
-        self.btn_hpf = self._toggle("High-pass", "enabled")
+        self.channel_tabs.currentWidget().layout().addWidget(self.pages)
+        self.channel_tabs.currentChanged.connect(self._switch_channel)
+        page = self._page("Filter && Gate")
+        self._card(page, "High-Pass Filter", "filter", "HPF")
+        self.btn_hpf = self._toggle("High-Pass", "enabled")
         self.s_hpf_f = self._number("Cutoff", "hpf", 20, 1000, 80, "Hz")
-        self._card(page, "Noise gate", "gate", "gate")
+        self._card(page, "Noise Gate", "gate", "gate")
         self.btn_gate = self._toggle("Gate", "on")
         self.s_gate_th = self._number("Threshold", "threshold", -96, 0, -55, "dB")
         self.s_gate_rng = self._number("Range", "range", -96, 0, -40, "dB")
         self._number("Attack", "attack", .1, 500, 5, "ms", 10)
         self._number("Release", "release", 1, 3000, 120, "ms")
-        self._card(page, "Gate detector", "gate", "gate")
+        self._card(page, "Gate Detector", "gate", "gate")
         self._toggle("Expander", "expander", 1)
         self._sidechain()
 
@@ -374,23 +361,23 @@ class FatChannelPanel(QWidget):
         self._card(page, "Envelope", "comp", "compressor", "studio")
         self.s_cp_att = self._number("Attack", "attack", 1, 200, 10, "ms")
         self.s_cp_rel = self._number("Release", "release", 1, 3000, 150, "ms")
-        self.auto = self._toggle("Auto timing", "automode")
+        self.auto = self._toggle("Auto Timing", "automode")
         self.auto.setToolTip("Use 10 ms attack and 150 ms release. Manual values are retained.")
         self.auto.toggled.connect(self._sync_timing)
-        self._toggle("Soft knee", "softknee")
+        self._toggle("Soft Knee", "softknee")
         self._card(page, "FET", "comp", "compressor", model="fet")
         self._toggle("Compressor", "on")
         for field in ("input", "output"):
             self._number(field.title(), field, -60, 0, -20, "dB", 10)
-        for widget in self._number("Ratio index", "ratio", 0, 4, 0):
+        for widget in self._number("Ratio Index", "ratio", 0, 4, 0):
             widget.setToolTip("0 = 4:1  ·  1 = 8:1  ·  2 = 12:1  ·  3 = 20:1  ·  4 = All")
         self._number("Attack", "attack", .02, .8, .23, "ms", 1000)
         self._number("Release", "release", 50, 1100, 150, "ms")
         self._card(page, "Tube", "comp", "compressor", model="tube")
         self._toggle("Compressor", "on")
-        self._toggle("Limit mode", "mode")
+        self._toggle("Limit Mode", "mode")
         self._number("Gain", "gain", 0, 100, 55, scale=10)
-        self._number("Peak reduction", "peak", 0, 100, 62.5, scale=10)
+        self._number("Peak Reduction", "peak", 0, 100, 62.5, scale=10)
         self._card(page, "Sidechain", "comp", "compressor")
         self._sidechain()
 
@@ -399,9 +386,6 @@ class FatChannelPanel(QWidget):
         self.reduction.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.reduction.setAccessibleName("Estimated compressor gain reduction")
         self.reduction.setToolTip("Mic 1 · Estimated from JaSt field 27 assuming linear gain · 0–30 dB")
-        self.reduction.setStyleSheet(
-            "QProgressBar { background: #20252b; color: white; border-radius: 3px; }"
-            "QProgressBar::chunk { background: #985611; border-radius: 3px; }")
         self.layout.addWidget(self.reduction)
 
         page = self._page("Equalizer", "eq")
@@ -412,7 +396,7 @@ class FatChannelPanel(QWidget):
         for column, heading in enumerate(("Band", "Frequency", "Gain", "Q", "Shape")):
             self.matrix.addWidget(QLabel(heading), 0, column)
         self.eq_controls = []
-        for i, name in enumerate(("Low", "Low mid", "High mid", "High"), 1):
+        for i, name in enumerate(("Low", "Low Mid", "High Mid", "High"), 1):
             self.band = i - 1
             band = DEFAULT_FC_CHANNEL["eq_bands"][self.band]
             self._toggle(name, f"eqbandon{i}", 1)
@@ -425,24 +409,24 @@ class FatChannelPanel(QWidget):
 
         self._card(page, "Vintage · approximate curve", "eq", "EQ", model="vintage")
         self._toggle("Equalizer", "eqallon")
-        for prefix, label in (("low", "Low"), ("lowmid", "Low mid"), ("himid", "High mid"), ("hi", "High")):
+        for prefix, label in (("low", "Low"), ("lowmid", "Low Mid"), ("himid", "High Mid"), ("hi", "High")):
             self._number(label, prefix+"gain", -16, 16, 0, "dB", 10)
             if prefix != "hi":
-                self._number(label+" freq index", prefix+"freq", 0, len(EQ_FREQUENCIES[prefix+"freq"])-1, 0)
+                self._number(label+" Freq Index", prefix+"freq", 0, len(EQ_FREQUENCIES[prefix+"freq"])-1, 0)
         self._card(page, "Passive · approximate curve", "eq", "EQ", model="passive")
         self._toggle("Equalizer", "eqallon")
-        for name, field, top in (("Low boost", "bboost", 10), ("Low cut", "batten", 10),
-                                 ("Low freq index", "bfreq", 3), ("High boost", "mboost", 10),
-                                 ("Bandwidth", "bbwidth", 10), ("Boost freq index", "mfreq", 6),
-                                 ("High cut", "hatten", 10), ("Cut freq index", "hsfreq", 2)):
+        for name, field, top in (("Low Boost", "bboost", 10), ("Low Cut", "batten", 10),
+                                 ("Low Freq Index", "bfreq", 3), ("High Boost", "mboost", 10),
+                                 ("Bandwidth", "bbwidth", 10), ("Boost Freq Index", "mfreq", 6),
+                                 ("High Cut", "hatten", 10), ("Cut Freq Index", "hsfreq", 2)):
             self._number(name, field, 0, top, 0, scale=10 if top == 10 else 1)
 
-        page = self._page("Output && reverb")
+        page = self._page("Output && Reverb")
         self._card(page, "Limiter", "limit", "limiter")
         self.btn_lim = self._toggle("Limiter", "limiteron")
         self._number("Threshold", "threshold", -24, 0, -.1, "dBFS", 10)
-        self._card(page, "Processor order", "opt", "order")
-        self._toggle("EQ before compressor", "swapcompeq")
+        self._card(page, "Processor Order", "opt", "order")
+        self._toggle("EQ Before Compressor", "swapcompeq")
         self.output_page = page
 
     def _sync_timing(self):
@@ -454,21 +438,21 @@ class FatChannelPanel(QWidget):
             return
         value = 0
         if gain is None:
-            label = "Gain reduction —"
+            label = "Gain Reduction —"
         elif not fx_enabled or not self.presets[0].get("comp", {}).get("on"):
-            label = "Gain reduction · bypass"
+            label = "Gain Reduction · bypass"
         else:
             # The bypass test establishes unity. The dB calibration is provisional.
             value = round(-200 * math.log10(gain)) if gain else 300
             reading = "≥30" if value >= 300 else f"{value / 10:.1f}"
-            label = f"Est. reduction  {reading} dB"
+            label = f"Est. Reduction  {reading} dB"
         self.reduction.setValue(min(value, 300))
         if self.reduction.format() != label:
             self.reduction.setFormat(label)
 
     def _sidechain(self):
-        self._number("Key filter", "keyfilter", 40, 16000, 40, "Hz")
-        self._toggle("Key listen", "keylisten")
+        self._number("Key Filter", "keyfilter", 40, 16000, 40, "Hz")
+        self._toggle("Key Listen", "keylisten")
 
     def show_button(self, ch, preset, focus=False):
         """Reflect cached front-panel settings without issuing DSP writes."""
@@ -476,7 +460,7 @@ class FatChannelPanel(QWidget):
         if preset:
             try:
                 preset = validate(preset)
-                _, missing = preset_fields(preset)
+                preset_fields(preset)
             except (TypeError, ValueError, OverflowError, AttributeError):
                 message = "Invalid device data · showing local values"
             else:
@@ -484,17 +468,15 @@ class FatChannelPanel(QWidget):
                 self.model_memory[ch].clear()
                 self.dirty.discard(ch)
                 self.hpf_memory[ch] = preset.get("filter", {}).get("hpf") or 80
-                message = preset["preset_name"]
-                if missing:
-                    message += " · no live control for " + ", ".join(missing)
-        self.sources[ch] = message
-        if focus:
-            self.ch_btns[ch].setChecked(True)
-            self.cur_ch = ch
-        if self.cur_ch == ch:
+                message = ""
+        self.device_warnings[ch] = message
+        if focus and ch != self.cur_ch:
+            self.channel_tabs.setCurrentIndex(ch)
+        elif self.cur_ch == ch:
             self._load_ch_to_ui(ch)
 
     def _switch_channel(self, cid: int):
+        self.channel_tabs.widget(cid).layout().addWidget(self.pages)
         self.cur_ch = cid
         self._load_ch_to_ui(cid)
 
@@ -512,8 +494,6 @@ class FatChannelPanel(QWidget):
     def _mark_local_edit(self):
         ch = self.cur_ch
         self.dirty.add(ch)
-        self.sources[ch] = self.presets[ch]["preset_name"] + " *"
-        self.source.setText(self.sources[ch])
         self.on_changed()
 
     def _push_group(self, ch, group, band=None):
@@ -535,8 +515,11 @@ class FatChannelPanel(QWidget):
             self.reduction.setVisible(ch == 0)
             self.update_reduction(None)
             doc = self.presets[ch]
-            self.source.setText(self.sources.get(ch, doc["preset_name"]))
             _, missing = preset_fields(doc)
+            warning = self.device_warnings.get(ch, "")
+            if missing and not warning:
+                warning = "Missing or unrecognized preset settings for " + ", ".join(missing)
+            self.warning_changed.emit(ch, warning)
             comp, eq = doc.get("comp", {}), doc.get("eq", {})
             models = {
                 "comp": compressor_model(comp),

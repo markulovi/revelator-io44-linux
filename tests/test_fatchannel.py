@@ -15,13 +15,32 @@ class FatChannelTest(unittest.TestCase):
         self.panel = FatChannelPanel(self.sent.append, lambda: None)
         self.addCleanup(self.panel.deleteLater)
 
+    def test_processing_tabs_follow_input_without_writes(self):
+        from PyQt6.QtCore import Qt
+        from PyQt6.QtTest import QTest
+
+        panel = self.panel
+        panel.show()
+        panel.pages.setCurrentIndex(2)
+        bar = panel.channel_tabs.tabBar()
+        self.assertEqual([bar.tabText(i) for i in range(bar.count())],
+                         ["Mic", "Headset", "Line 3/4"])
+        for index in (1, 2, 0):
+            QTest.mouseClick(bar, Qt.MouseButton.LeftButton, pos=bar.tabRect(index).center())
+            self.app.processEvents()
+            self.assertEqual(panel.cur_ch, index)
+            self.assertTrue(panel.channel_tabs.currentWidget().isAncestorOf(panel.pages))
+            self.assertTrue(panel.pages.currentWidget().isVisible())
+            self.assertEqual(panel.pages.currentIndex(), 2)
+        self.assertFalse(self.sent)
+
     def test_model_selection(self):
         from revelator_dsp import compressor_model, eq_model
         from revelator_fatchannel import processor_packets
         from revelator_presets import prepare_preset, decode_preset
 
         panel = self.panel
-        panel.ch_btns[1].click()
+        panel.channel_tabs.setCurrentIndex(1)
         doc = panel.presets[1]
         doc["comp"].update(on=0, keyfilter=123, keylisten=1)
         doc["eq"]["eqallon"] = 0
@@ -52,9 +71,9 @@ class FatChannelTest(unittest.TestCase):
         panel.findChild(QDoubleSpinBox, "comp.input").setValue(-33)
         selector.setCurrentText("Tube")
         self.sent.clear()
-        panel.ch_btns[1].click()
+        panel.channel_tabs.setCurrentIndex(1)
         self.assertEqual(selector.currentText(), "Studio")
-        panel.ch_btns[0].click()
+        panel.channel_tabs.setCurrentIndex(0)
         self.assertEqual(selector.currentText(), "Tube")
         self.assertFalse(self.sent)
         selector.setCurrentText("FET")
@@ -78,7 +97,7 @@ class FatChannelTest(unittest.TestCase):
         self.assertIn("bypass", panel.reduction.format())
         panel.update_reduction(None)
         self.assertNotIn("dB", panel.reduction.format())
-        panel.ch_btns[1].click()
+        panel.channel_tabs.setCurrentIndex(1)
         self.assertTrue(panel.reduction.isHidden())
         self.assertFalse(self.sent)
 
@@ -111,7 +130,7 @@ class FatChannelTest(unittest.TestCase):
 
     def test_live_controls(self):
         panel = self.panel
-        panel.ch_btns[2].click()
+        panel.channel_tabs.setCurrentIndex(2)
         self.assertFalse(self.sent)
         for key, value, tag in [
             ("gate.release", 375, b"etag"), ("comp.release", 280, b"pmoc"),
@@ -145,8 +164,8 @@ class FatChannelTest(unittest.TestCase):
         panel.findChild(QDoubleSpinBox, "comp.input").setValue(-20)
         panel.findChild(QDoubleSpinBox, "eq.bboost").setValue(5)
         panel.findChild(QDoubleSpinBox, "gate.attack").setValue(14)
-        panel.ch_btns[1].click()
-        panel.ch_btns[0].click()
+        panel.channel_tabs.setCurrentIndex(1)
+        panel.channel_tabs.setCurrentIndex(0)
         self.assertEqual([p[4:8] for p in self.sent], [b"pmoc"] + [b"  qe"]*8 + [b"etag"])
         self.assertAlmostEqual(struct.unpack_from("<f", self.sent[-1], 52)[0], .014)
         self.assertEqual(panel.dirty, {0})
@@ -165,7 +184,7 @@ class FatChannelTest(unittest.TestCase):
 
     def test_gate_detector_and_order(self):
         panel = self.panel
-        panel.ch_btns[1].click()
+        panel.channel_tabs.setCurrentIndex(1)
         buttons = {b.property("parameter"): b for b in panel.findChildren(QPushButton)}
         buttons["gate.on"].click()
         buttons["gate.keylisten"].click()

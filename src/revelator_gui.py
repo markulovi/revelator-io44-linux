@@ -4,7 +4,7 @@ from pathlib import Path
 from revelator_library import ChannelLibrary, CHANNELS, validate, write_json
 import sys, os, json, struct
 from PyQt6.QtWidgets import (
-    QDialogButtonBox, QFormLayout, QLineEdit, QMenu,
+    QCheckBox, QDialogButtonBox, QFormLayout, QLineEdit, QMenu,
     QDialog, QFileDialog, QListWidget, QMessageBox, QSplitter, QScrollArea,
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QTabWidget, QGroupBox, QComboBox, QInputDialog, QFrame, QRadioButton, QButtonGroup
@@ -15,69 +15,15 @@ from revelator_presets import (SLOTS, read_button, read_slot, slot_label, slot_l
                                assign_button, store_preset, prepare_preset)
 from revelator_usb import RevelatorIO44
 from revelator_volume import VolumeService
-from revelator_widgets import ResetSlider, ChannelStrip, StudioKnob, PhantomLedButton
+from revelator_widgets import ResetSlider, ChannelStrip, StudioKnob
 from revelator_fatchannel import FatChannelPanel, channel_packets
 from revelator_dsp import build_reverb_payload
-
-DARK_STYLE = """
-QMainWindow, QWidget { background-color: #121519; color: #dce3ec; font-family: 'Noto Sans', sans-serif; font-size: 12px; }
-QGroupBox QLabel, QRadioButton, QSlider, QWidget#inputControls, StudioKnob, PhantomLedButton {
-    background-color: transparent;
-}
-QSplitter::handle { background: #121519; }
-QSplitter::handle:hover { background: #5ea8e6; }
-QGroupBox {
-    border: 1px solid #28384a;
-    border-radius: 6px;
-    margin-top: 12px;
-    padding-top: 10px;
-    font-weight: bold;
-    color: #5ea8e6;
-    background-color: #161a20;
-}
-QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }
-QPushButton { background-color: #1e232c; border: 1px solid #2c3645; border-radius: 4px; padding: 6px 10px; color: #e2e8f0; }
-QPushButton:hover { background-color: #252c38; border-color: #3b82c4; }
-QPushButton:checked { background-color: #c93436; border-color: #e05254; font-weight: bold; }
-QPushButton#fatBtn:checked { background-color: #1864ab; border-color: #339af0; font-weight: bold; }
-QTabWidget::pane { border: 1px solid #28384a; border-radius: 5px; background-color: #161a20; }
-QTabBar::tab { background-color: #1a1f26; color: #8fa3b8; padding: 8px 14px; border-top-left-radius: 4px; border-top-right-radius: 4px; margin-right: 2px; border: 1px solid #232b36; border-bottom: none; }
-QTabBar::tab:selected { background-color: #1864ab; color: #ffffff; font-weight: bold; border-color: #2b7bc4; }
-QComboBox { background-color: #1e232c; border: 1px solid #2c3c4f; border-radius: 4px; padding: 5px 8px; }
-QRadioButton::indicator { width: 13px; height: 13px; border-radius: 7px; border: 1px solid #35506b; background: #0e1115; }
-QRadioButton::indicator:checked { background: #228be6; border: 2px solid #d0ebff; }
-QRadioButton#phantomBtn { color: #dce3ec; font-weight: bold; font-size: 11px; }
-QRadioButton#phantomBtn::indicator { width: 14px; height: 14px; border-radius: 7px; border: 1px solid #6b2c2e; background: #160d0e; }
-QRadioButton#phantomBtn::indicator:checked { background: rgba(235, 59, 62, 0.85); border: 2px solid rgba(255, 145, 145, 0.95); }
-
-QSlider::groove:horizontal, ResetSlider::groove:horizontal {
-    background: #0c0e12; height: 5px; border-radius: 2px; border: 1px solid #202936;
-}
-QSlider::sub-page:horizontal, ResetSlider::sub-page:horizontal {
-    background: #1864ab; border-radius: 2px;
-}
-QSlider::handle:horizontal, ResetSlider::handle:horizontal {
-    background: #339af0; border: 1px solid #10141a; width: 13px; height: 13px; margin: -5px 0; border-radius: 6px;
-}
-QSlider::handle:horizontal:hover, ResetSlider::handle:horizontal:hover { background: #5cb3ff; }
-
-QSlider::groove:vertical, ResetSlider::groove:vertical {
-    background: #0c0e12; width: 5px; border-radius: 2px; border: 1px solid #202936;
-}
-QSlider::add-page:vertical, ResetSlider::add-page:vertical {
-    background: #1864ab; border-radius: 2px;
-}
-QSlider::handle:vertical, ResetSlider::handle:vertical {
-    background: #339af0; border: 1px solid #10141a; width: 15px; height: 11px; margin: 0 -6px; border-radius: 3px;
-}
-QSlider::handle:vertical:hover, ResetSlider::handle:vertical:hover { background: #5cb3ff; }
-"""
 
 class RevelatorMainWindow(QMainWindow):
     # (display name, input_id, stereo)
     CHANNELS = [
         ("Mic 1", 3, False), ("Mic 2", 4, False), ("Line 3/4", 6, True),
-        ("Playback", 0, True), ("Virtual A", 1, True), ("Virtual B", 2, True), ("Reverb Ret", 5, True)
+        ("Playback", 0, True), ("Virtual A", 1, True), ("Virtual B", 2, True), ("Reverb Return", 5, True)
     ]
     BUSES = [("Main Out (Line 1/2)", 0), ("Stream Mix A", 1), ("Stream Mix B", 2)]
 
@@ -156,19 +102,18 @@ class RevelatorMainWindow(QMainWindow):
             gl.setSpacing(4)
 
             controls = QWidget()
-            controls.setObjectName("inputControls")
             self.input_controls[in_id] = controls
             controls.setToolTip("Shared across all mixes")
             panel = QVBoxLayout(controls)
             panel.setContentsMargins(0, 0, 0, 0)
             panel.setSpacing(2)
             gk = StudioKnob(
-                "GAIN", 0, gmax, gdef,
+                "Gain", 0, gmax, gdef,
                 lambda v: f"+{v/10:.1f} dB",
                 lambda v, c=hw_ch: (self._safe(lambda: self.hw.set_mic_gain(c, v/10)), self._schedule_save())
             )
             rk = StudioKnob(
-                "REVERB", -960, 60, -960,
+                "Reverb", -960, 60, -960,
                 lambda v: "-∞ dB" if v <= -955 else f"{v/10:+.1f} dB",
                 lambda v, i=in_id: (self._safe(lambda: self.hw.set_reverb_send(i, v/10)), self._schedule_save())
             )
@@ -176,19 +121,18 @@ class RevelatorMainWindow(QMainWindow):
             self.rev_knobs[in_id] = rk
             rk.setToolTip("Reverb send for all mixes")
             self.pan_knobs[hw_ch] = StudioKnob(
-                "PAN", 0, 100, 50, self._fmt_pan,
+                "Pan", 0, 100, 50, self._fmt_pan,
                 lambda v, c=hw_ch: self._on_pan(c, v)
             )
             for knob in (gk, rk, self.pan_knobs[hw_ch]):
                 panel.addWidget(knob, alignment=Qt.AlignmentFlag.AlignHCenter)
             if has_48v:
-                self.b48_1 = PhantomLedButton("+48V")
+                self.b48_1 = QCheckBox("+48V")
                 self.b48_1.toggled.connect(lambda v: (self._safe(lambda: self.hw.set_phantom_48v(0, v)), self._schedule_save()))
                 panel.addWidget(self.b48_1, alignment=Qt.AlignmentFlag.AlignHCenter)
             panel.addStretch()
 
             fb = QPushButton("FX On")
-            fb.setObjectName("fatBtn")
             fb.setToolTip("Click to bypass or enable Fat Channel processing")
             fb.setCheckable(True)
             fb.setChecked(True)
@@ -199,7 +143,7 @@ class RevelatorMainWindow(QMainWindow):
             combo = QComboBox()
             combo.setMinimumWidth(128)
             combo.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            combo.setPlaceholderText("Channel preset")
+            combo.setPlaceholderText("Channel Preset")
             combo.setToolTip("Choose a preset for this input only")
             self.selectors[hw_ch] = combo
             if hw_ch < 2:
@@ -208,11 +152,11 @@ class RevelatorMainWindow(QMainWindow):
                 self.mic_presets[hw_ch] = combo
             combo.activated.connect(lambda index, c=hw_ch: self._choose_preset(c, index))
             gl.addWidget(combo)
-            save = QPushButton("Save as")
+            save = QPushButton("Save As")
             save_menu = QMenu(save)
-            save_menu.addAction("Save Local Preset…", lambda checked=False, c=hw_ch: self._save_preset(c))
-            save_menu.addAction("Load local preset…", lambda checked=False, c=hw_ch: self._open_channel(c))
-            save_menu.addAction("Export Device Preset…", self._device_presets)
+            save_menu.addAction("Save Local Preset", lambda checked=False, c=hw_ch: self._save_preset(c))
+            save_menu.addAction("Load Local Preset", lambda checked=False, c=hw_ch: self._open_channel(c))
+            save_menu.addAction("Export Device Preset", self._device_presets)
             save.setMenu(save_menu)
             row.addWidget(save)
             if hw_ch < 2:
@@ -230,8 +174,7 @@ class RevelatorMainWindow(QMainWindow):
 
         gp = QGroupBox("Output Monitoring")
         outputs = QVBoxLayout(gp)
-        knobs = QVBoxLayout()
-        knobs.setSpacing(2)
+        knobs = QHBoxLayout()
         outputs.addLayout(knobs)
         self._blend_percent = None
         self.output_controls = []
@@ -244,10 +187,9 @@ class RevelatorMainWindow(QMainWindow):
                 name, minimum, 100, 0, lambda v: f"{v}%",
                 lambda v, fn=setter: self._safe(lambda: fn(v / 100))
             )
-            knob.setFixedWidth(max(100, knob.fontMetrics().horizontalAdvance(name) + 10))
             knob.setAccessibleName(name)
             knob.setEnabled(False)
-            knobs.addWidget(knob, alignment=Qt.AlignmentFlag.AlignHCenter)
+            knobs.addWidget(knob, 1, alignment=Qt.AlignmentFlag.AlignHCenter)
             self.output_controls.append(knob)
         self.blend_knob = self.output_controls[2]
         outputs.addWidget(QLabel("Headset Monitor Source:"))
@@ -265,6 +207,10 @@ class RevelatorMainWindow(QMainWindow):
 
         left.addWidget(gp)
         left.addWidget(self.status_lbl)
+        self.preset_warning = QLabel()
+        self.preset_warning.setWordWrap(True)
+        self.preset_warning.hide()
+        left.addWidget(self.preset_warning)
         left.addWidget(self.reconnect_btn)
         left.addStretch()
         inputs = QWidget()
@@ -284,9 +230,9 @@ class RevelatorMainWindow(QMainWindow):
                 st = ChannelStrip(cname, cid, bid, self._on_strip_change, stereo=is_st, is_master=False)
                 self.strips[(cid, bid)] = st
                 tl.addWidget(st)
-            sep = QFrame(); sep.setFrameShape(QFrame.Shape.VLine); sep.setStyleSheet("color: #3a404c;")
+            sep = QFrame(); sep.setFrameShape(QFrame.Shape.VLine)
             tl.addWidget(sep)
-            mst = ChannelStrip("MASTER OUT", bid, bid, self._on_master_change, stereo=True, is_master=True)
+            mst = ChannelStrip("Master Out", bid, bid, self._on_master_change, stereo=True, is_master=True)
             self.masters[bid] = mst
             tl.addWidget(mst)
             self.tabs.addTab(tab, bname)
@@ -298,6 +244,7 @@ class RevelatorMainWindow(QMainWindow):
             lambda payload: self._safe(lambda: self.hw.send_raw_payload(payload)),
             self._channel_edited
         )
+        self.fc_panel.warning_changed.connect(self._show_preset_warning)
         g_rev_m = QGroupBox("Master Reverb DSP")
         lrm = QVBoxLayout(g_rev_m)
         self.rev_ctrl = {}
@@ -317,9 +264,11 @@ class RevelatorMainWindow(QMainWindow):
         self.mixer_split = QSplitter(Qt.Orientation.Vertical)
         for splitter in (self.sidebar_split, self.mixer_split):
             splitter.setChildrenCollapsible(False)
-            splitter.setHandleWidth(7)
         self.fc_panel.setMinimumHeight(190)
-        self.mixer_split.addWidget(self.tabs)
+        mixer_scroll = QScrollArea()
+        mixer_scroll.setWidgetResizable(True)
+        mixer_scroll.setWidget(self.tabs)
+        self.mixer_split.addWidget(mixer_scroll)
         self.mixer_split.addWidget(self.fc_panel)
         self.mixer_split.setSizes([435, 420])
         self.sidebar_split.addWidget(self.mixer_split)
@@ -340,7 +289,6 @@ class RevelatorMainWindow(QMainWindow):
             fn()
         except Exception as e:
             self.status_lbl.setText(f"Status: {e}")
-            self.status_lbl.setStyleSheet("font-weight: bold; color: #ff6b6b;")
 
     @staticmethod
     def _fmt_pan(v: int) -> str:
@@ -404,7 +352,6 @@ class RevelatorMainWindow(QMainWindow):
         self._blend_percent = None
         ok, msg = self.hw.connect(auto_init=True)
         self.status_lbl.setText(f"Status: {msg}")
-        self.status_lbl.setStyleSheet("font-weight: bold; color: #3ddc84;" if ok else "font-weight: bold; color: #ff6b6b;")
         self.reconnect_btn.setVisible(not ok)
         if ok:
             self._read_button_presets()
@@ -477,7 +424,6 @@ class RevelatorMainWindow(QMainWindow):
         if not self.hw.connected and self.reconnect_btn.isHidden():
             self.scan_timer.stop()
             self.status_lbl.setText("Status: USB disconnected")
-            self.status_lbl.setStyleSheet("font-weight: bold; color: #ff6b6b;")
             self.reconnect_btn.show()
             self._refresh_presets()
         self._sync_mic_presets()
@@ -618,9 +564,9 @@ class RevelatorMainWindow(QMainWindow):
         dialog.setWindowTitle("Device Presets")
         dialog.resize(430, 480)
         layout = QVBoxLayout(dialog)
-        status = QLabel("Reading channel presets…")
+        status = QLabel("Reading channel presets")
         listing = QListWidget()
-        export = QPushButton("Export selected channel to JSON…")
+        export = QPushButton("Export Selected Channel to JSON")
         export.setEnabled(False)
         layout.addWidget(status)
         layout.addWidget(listing)
@@ -657,14 +603,14 @@ class RevelatorMainWindow(QMainWindow):
             name = preset["preset_name"].strip().replace("/", "_").replace("\\", "_").replace("\0", "_")
             name = name or f"{kind} {index + 1}"
             path, _ = QFileDialog.getSaveFileName(
-                dialog, "Export channel preset", f"{CHANNELS[bank]} - {name}.json", "JSON (*.json)")
+                dialog, "Export Device Preset", f"{CHANNELS[bank]} - {name}.json", "JSON (*.json)")
             if path:
                 try:
                     content = json.dumps(preset, indent=2, allow_nan=False)
                     with open(path, "w", encoding="utf-8") as output:
                         output.write(content + "\n")
                 except (OSError, ValueError) as error:
-                    QMessageBox.warning(dialog, "Export failed", str(error))
+                    QMessageBox.warning(dialog, "Export Failed", str(error))
 
         listing.currentRowChanged.connect(lambda row: export.setEnabled(row in presets))
         export.clicked.connect(save)
@@ -709,9 +655,9 @@ class RevelatorMainWindow(QMainWindow):
                             combo.addItem(f"{label} {slot-start+1} · {name}", f"device:{slot}")
                 if self.hw.connected and ch not in self.scanned_channels:
                     if self.scanning_channel is None:
-                        combo.addItem("Load device presets…", "scan")
+                        combo.addItem("Load Device Presets", "scan")
                     else:
-                        combo.addItem(f"Reading {CHANNELS[self.scanning_channel]} presets…", "busy")
+                        combo.addItem(f"Reading {CHANNELS[self.scanning_channel]} presets", "busy")
                         combo.model().item(combo.count() - 1).setEnabled(False)
             for path in self.library.files(ch):
                 combo.addItem(f"Local · {path.stem}", str(path))
@@ -734,6 +680,10 @@ class RevelatorMainWindow(QMainWindow):
                 combo.setItemText(i, text.removesuffix(" *") + (" *" if dirty else ""))
         combo.setToolTip(combo.currentText() or "Choose a preset for this input only")
 
+    def _show_preset_warning(self, ch, message):
+        self.preset_warning.setText(f"{CHANNELS[ch]} · {message}" if message else "")
+        self.preset_warning.setVisible(bool(message))
+
     def _channel_edited(self):
         self._restore_selection(self.fc_panel.cur_ch)
         self._schedule_save()
@@ -755,7 +705,7 @@ class RevelatorMainWindow(QMainWindow):
         self._restore_selection(ch)
 
     def _open_channel(self, ch):
-        key, _ = QFileDialog.getOpenFileName(self, "Open channel preset", "", "JSON (*.json)")
+        key, _ = QFileDialog.getOpenFileName(self, "Load Local Preset", "", "JSON (*.json)")
         if key:
             self._load_channel(ch, key)
 
@@ -774,7 +724,7 @@ class RevelatorMainWindow(QMainWindow):
                 doc = json.loads(Path(key).read_text())
             missing = self.fc_panel.apply_channel(ch, doc, self._send_channel_packet)
         except (OSError, ValueError, TypeError, KeyError, OverflowError, RuntimeError) as error:
-            QMessageBox.warning(self, "Cannot load channel", str(error))
+            QMessageBox.warning(self, "Cannot Load Preset", str(error))
             return
         combo = self.selectors[ch]
         if combo.findData(key) < 0:
@@ -784,7 +734,6 @@ class RevelatorMainWindow(QMainWindow):
         self._schedule_save()
         detail = "Unchanged: " + ", ".join(missing) if missing else "Applied supported controls"
         self.status_lbl.setText(f"{CHANNELS[ch]} · {detail}")
-        self.status_lbl.setStyleSheet("color: #ffc361" if missing else "color: #3ddc84")
 
     def _send_channel_packet(self, packet):
         reply = self.hw.send_raw_payload(packet)
@@ -793,7 +742,7 @@ class RevelatorMainWindow(QMainWindow):
 
     def _write_channel(self, ch, button):
         if not self.hw.connected:
-            QMessageBox.warning(self, "Device unavailable", "Connect the io44 first.")
+            QMessageBox.warning(self, "Device Unavailable", "Connect the io44 first.")
             return
         title = "Assign to Button" if button else "Store to Device"
         doc = self.fc_panel.export_state()[str(ch)]
@@ -820,7 +769,7 @@ class RevelatorMainWindow(QMainWindow):
                 if old and old["preset_name"] == "/empty/":
                     destination.setCurrentIndex(index)
                     break
-            form.addRow("Preset name", name)
+            form.addRow("Preset Name", name)
             form.addRow("Destination", destination)
             note = QLabel("This selects the button and changes live processing." if button else
                           "Saves the current channel settings without changing live audio.")
@@ -857,7 +806,7 @@ class RevelatorMainWindow(QMainWindow):
                     backup = Path(self.hw.config_dir) / "backups" / f"{stamp}-{'button' if button else 'user'}-{slot}.json"
                     write_json(backup, previous)
 
-            self.status_lbl.setText("Writing and verifying preset…")
+            self.status_lbl.setText("Writing and verifying preset")
             self.status_lbl.repaint()
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
@@ -877,10 +826,8 @@ class RevelatorMainWindow(QMainWindow):
             self._refresh_presets()
             self._schedule_save()
             self.status_lbl.setText(f"Verified · {CHANNELS[ch]} · {destination.currentText().split(' · ')[0]}")
-            self.status_lbl.setStyleSheet("color: #3ddc84")
         except (OSError, RuntimeError, ValueError, TypeError, KeyError, OverflowError) as error:
             self.status_lbl.setText(f"{title} failed")
-            self.status_lbl.setStyleSheet("color: #ff6b6b")
             QMessageBox.warning(self, title, str(error))
         finally:
             if dialog is not None:
@@ -890,21 +837,21 @@ class RevelatorMainWindow(QMainWindow):
 
     def _save_preset(self, ch):
         doc = self.fc_panel.presets[ch]
-        name, ok = QInputDialog.getText(self, "Save channel preset", "Preset name:", text=doc["preset_name"])
+        name, ok = QInputDialog.getText(self, "Save Local Preset", "Preset Name:", text=doc["preset_name"])
         name = name.strip()
         if not ok:
             return
         if not name or "/" in name or name in (".", "..") or "\x00" in name:
-            QMessageBox.warning(self, "Invalid preset name", "Enter a file name without slashes.")
+            QMessageBox.warning(self, "Invalid Preset Name", "Enter a file name without slashes.")
             return
         path = self.library.directory(ch) / (name + ".json")
-        if path.exists() and QMessageBox.question(self, "Save channel", f"Replace {path.name}?") != QMessageBox.StandardButton.Yes:
+        if path.exists() and QMessageBox.question(self, "Save Local Preset", f"Replace {path.name}?") != QMessageBox.StandardButton.Yes:
             return
         try:
             saved = validate(dict(doc, preset_name=name))
             write_json(path, saved)
         except (OSError, ValueError) as error:
-            QMessageBox.warning(self, "Cannot save channel", str(error))
+            QMessageBox.warning(self, "Cannot Save Preset", str(error))
             return
         self.fc_panel.show_button(ch, saved)
         self.overrides[ch] = str(path)
@@ -930,7 +877,7 @@ if __name__ == "__main__":
         sys.exit(volume_main(sys.argv[2:], prog=f"{Path(sys.argv[0]).name} --volume"))
 
     QApplication.setDesktopFileName("revelator-control")
-    app = QApplication(sys.argv); app.setStyleSheet(DARK_STYLE)
+    app = QApplication(sys.argv)
     w = RevelatorMainWindow()
     volume_service = VolumeService(w.hw)
     volume_service.register()

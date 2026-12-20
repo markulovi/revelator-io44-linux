@@ -122,6 +122,11 @@ class ChannelTest(unittest.TestCase):
         skipped = panel.apply_channel(0, self.doc, self.send)
         self.assertEqual(skipped, ["compressor", "Voice FX"])
         self.assertFalse(panel.btn_comp.isEnabled())
+        self.assertIn("Missing or unrecognized preset settings for compressor", self.w.preset_warning.text())
+        panel.channel_tabs.setCurrentIndex(2)
+        self.assertTrue(self.w.preset_warning.isHidden())
+        panel.channel_tabs.setCurrentIndex(0)
+        self.assertFalse(self.w.preset_warning.isHidden())
         self.assertFalse(any(c.args[0][4:8] == b"pmoc" for c in self.send.call_args_list))
         self.assertEqual(panel.export_state()["0"], self.doc)
 

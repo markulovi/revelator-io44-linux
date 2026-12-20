@@ -1,6 +1,9 @@
-from PyQt6.QtWidgets import QWidget, QSlider, QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton
-from PyQt6.QtGui import QPainter, QColor, QLinearGradient
-from PyQt6.QtCore import Qt, QTimer
+from PyQt6.QtWidgets import (
+    QDial, QFrame, QHBoxLayout, QLabel, QPushButton,
+    QSlider, QVBoxLayout, QWidget,
+)
+from PyQt6.QtGui import QColor, QLinearGradient, QPainter
+from PyQt6.QtCore import QSignalBlocker, Qt, QTimer
 
 class ResetSlider(QSlider):
     def __init__(self, orientation, default_val: int = 0):
@@ -10,13 +13,6 @@ class ResetSlider(QSlider):
     def mouseDoubleClickEvent(self, event):
         self.setValue(self.default_val)
         event.accept()
-
-    def wheelEvent(self, event):
-        delta = event.angleDelta().y()
-        if delta != 0:
-            step = 1 if delta > 0 else -1
-            self.setValue(self.value() + step)
-            event.accept()
 
     def wheelEvent(self, event):
         delta = event.angleDelta().y()
@@ -105,22 +101,16 @@ class ChannelStrip(QFrame):
         super().__init__()
         self.key_id, self.mix_id, self.on_change_cb = key_id, mix_id, on_change_cb
         self.is_master = is_master
-        bg = "#2b261d" if is_master else "#1b2028"
-        brd = "#d4a017" if is_master else "#28384a"
-        tcol = "#ffd166" if is_master else "#f0f3f8"
-        self.setStyleSheet(f"QFrame {{ background-color: {bg}; border: 1px solid {brd}; border-radius: 5px; }}")
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(6, 8, 6, 8)
         lbl = QLabel(title)
         lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        lbl.setStyleSheet(f"font-weight: bold; color: {tcol}; border: none;")
         layout.addWidget(lbl)
         layout.setSpacing(3)
 
         self.val_lbl = QLabel("0.0 dB")
         self.val_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.val_lbl.setStyleSheet(f"color: {'#ffd166' if is_master else '#74c0fc'}; font-family: monospace; border: none;")
         layout.addWidget(self.val_lbl)
 
         self.fader_row = QHBoxLayout()
@@ -135,7 +125,7 @@ class ChannelStrip(QFrame):
         self.fader_row.addWidget(self.meter)
         layout.addLayout(self.fader_row, 1)
 
-        self.mute_btn = QPushButton("MUTE")
+        self.mute_btn = QPushButton("Mute")
         self.mute_btn.setCheckable(True)
         self.mute_btn.toggled.connect(self._on_mute)
         layout.addWidget(self.mute_btn)
@@ -150,176 +140,75 @@ class ChannelStrip(QFrame):
         db = (-145.0 if self.is_master else -96.0) if muted else (self.slider.value() / 10.0)
         self.on_change_cb(self.mix_id, self.key_id, db)
 
-import math
-from PyQt6.QtGui import QPen
 
-class StudioKnob(QWidget):
-    def __init__(self, title: str, vmin: int, vmax: int, vdef: int, fmt_fn, on_change_cb):
+class ResetDial(QDial):
+    def __init__(self, default):
         super().__init__()
-        self.title = title
-        self.vmin = vmin
-        self.vmax = vmax
-        self.vdef = vdef
-        self.val = vdef
-        self.fmt_fn = fmt_fn
-        self.on_change = on_change_cb
-        self._drag_y = None
-        self._drag_start_val = vdef
-        self.setFixedSize(56, 70)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
-
-    def isDragging(self):
-        return self._drag_y is not None
-
-    def changeEvent(self, event):
-        if not self.isEnabled():
-            self._drag_y = None
-        super().changeEvent(event)
-
-    def setValue(self, v: int, emit: bool = False):
-        v = max(self.vmin, min(self.vmax, int(v)))
-        if v != self.val:
-            self.val = v
-            self.update()
-            if emit and self.on_change:
-                self.on_change(self.val)
-
-    def value(self) -> int:
-        return self.val
+        self.default = default
 
     def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_y = event.position().y()
-            self._drag_start_val = self.val
-            event.accept()
+        if event.button() != Qt.MouseButton.LeftButton:
+            event.ignore()
+            return
+        self._drag_y = event.globalPosition().y()
+        self._drag_value = self.value()
+        self.setSliderDown(True)
+        event.accept()
 
     def mouseMoveEvent(self, event):
-        if self._drag_y is not None:
-            dy = self._drag_y - event.position().y()
-            span = self.vmax - self.vmin
-            delta = int(round((dy / 130.0) * span))
-            self.setValue(self._drag_start_val + delta, emit=True)
+        if self.isSliderDown():
+            dy = self._drag_y - event.globalPosition().y()
+            span = self.maximum() - self.minimum()
+            self.setValue(self._drag_value + round(dy * span / 130))
             event.accept()
 
     def mouseReleaseEvent(self, event):
-        self._drag_y = None
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setSliderDown(False)
+            event.accept()
 
     def mouseDoubleClickEvent(self, event):
-        self.setValue(self.vdef, emit=True)
-        event.accept()
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setSliderDown(False)
+            self.setValue(self.default)
+            event.accept()
 
     def wheelEvent(self, event):
         delta = event.angleDelta().y()
-        if delta != 0:
-            step = 1 if delta > 0 else -1
-            self.setValue(self.val + step, emit=True)
+        if delta:
+            self.setValue(self.value() + (1 if delta > 0 else -1))
             event.accept()
 
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        w, h = self.width(), self.height()
-        if not self.isEnabled():
-            p.setOpacity(0.5)
 
-        p.setPen(QColor("#9fb3c8"))
-        f = p.font(); f.setPointSize(8); f.setBold(True); p.setFont(f)
-        p.drawText(0, 0, w, 14, Qt.AlignmentFlag.AlignCenter, self.title)
-
-        cx, cy, r = w / 2.0, 34.0, 16.0
-        # Qt measures arcs in sixteenths of a degree. Sweep clockwise from 225° to -45°.
-        pen_bg = QPen(QColor("#0c0e12"), 4.0)
-        pen_bg.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen_bg)
-        p.drawArc(int(cx - r), int(cy - r), int(2 * r), int(2 * r), 225 * 16, -270 * 16)
-
-        ratio = (self.val - self.vmin) / max(1, (self.vmax - self.vmin))
-        pen_fg = QPen(QColor("#339af0"), 4.0)
-        pen_fg.setCapStyle(Qt.PenCapStyle.RoundCap)
-        p.setPen(pen_fg)
-        p.drawArc(int(cx - r), int(cy - r), int(2 * r), int(2 * r), 225 * 16, int(-270 * 16 * ratio))
-
-        # Knob body
-        p.setPen(QPen(QColor("#2c3c4f"), 1.5))
-        p.setBrush(QColor("#1e242d"))
-        p.drawEllipse(int(cx - 11), int(cy - 11), 22, 22)
-
-        # Invert the sine term because screen coordinates increase downward.
-        ang = math.radians(225.0 - 270.0 * ratio)
-        p.setPen(QPen(QColor("#ffffff"), 2.0))
-        p.drawLine(int(cx + 5 * math.cos(ang)), int(cy - 5 * math.sin(ang)), int(cx + 10 * math.cos(ang)), int(cy - 10 * math.sin(ang)))
-
-        p.setPen(QColor("#74c0fc"))
-        f.setBold(False); p.setFont(f)
-        p.drawText(0, 54, w, 16, Qt.AlignmentFlag.AlignCenter, self.fmt_fn(self.val) if self.isEnabled() else "—")
-
-from PyQt6.QtGui import QRadialGradient
-from PyQt6.QtCore import pyqtSignal
-
-class PhantomLedButton(QWidget):
-    toggled = pyqtSignal(bool)
-
-    def __init__(self, text: str = "+48V"):
+class StudioKnob(QWidget):
+    def __init__(self, title, vmin, vmax, vdef, fmt_fn, on_change_cb):
         super().__init__()
-        self.text = text
-        self._checked = False
-        self.setFixedSize(42, 48)
-        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
+        layout.addWidget(QLabel(title), alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dial = ResetDial(vdef)
+        self.dial.setAccessibleName(title)
+        self.dial.setRange(vmin, vmax)
+        self.dial.setValue(vdef)
+        self.dial.setFixedSize(48, 48)
+        layout.addWidget(self.dial, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.fmt_fn = fmt_fn
+        self.readout = QLabel(fmt_fn(vdef))
+        layout.addWidget(self.readout, alignment=Qt.AlignmentFlag.AlignCenter)
+        self.dial.valueChanged.connect(lambda value: self.readout.setText(fmt_fn(value)))
+        self.dial.valueChanged.connect(on_change_cb)
 
-    def isChecked(self) -> bool:
-        return self._checked
+    def isDragging(self):
+        return self.dial.isSliderDown()
 
-    def setChecked(self, val: bool):
-        val = bool(val)
-        if self._checked != val:
-            self._checked = val
-            self.update()
-            self.toggled.emit(self._checked)
-
-    def mousePressEvent(self, event):
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.setChecked(not self._checked)
-            event.accept()
-
-    def paintEvent(self, event):
-        p = QPainter(self)
-        p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-        w = self.width()
-        cx, cy, r = w / 2.0, 17.0, 10.0
-
-        if self._checked:
-            # Translucent outer glow
-            glow = QRadialGradient(cx, cy, r * 1.7)
-            glow.setColorAt(0.0, QColor(255, 55, 60, 140))
-            glow.setColorAt(0.6, QColor(235, 35, 40, 65))
-            glow.setColorAt(1.0, QColor(235, 35, 40, 0))
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(glow)
-            p.drawEllipse(int(cx - r * 1.7), int(cy - r * 1.7), int(r * 3.4), int(r * 3.4))
-
-            # Radial gradient for the illuminated red lens
-            lens = QRadialGradient(cx - 3, cy - 3, r * 1.2)
-            lens.setColorAt(0.0, QColor(255, 165, 165, 240))
-            lens.setColorAt(0.35, QColor(240, 45, 50, 225))
-            lens.setColorAt(1.0, QColor(140, 15, 20, 235))
-            p.setPen(QPen(QColor(255, 130, 135, 220), 1.3))
-            p.setBrush(lens)
-            p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-
-            # Glossy highlight along the top edge
-            p.setPen(Qt.PenStyle.NoPen)
-            p.setBrush(QColor(255, 255, 255, 115))
-            p.drawEllipse(int(cx - 5), int(cy - 7), 7, 4)
-            p.setPen(QColor("#ff8787"))
+    def setValue(self, v, emit=False):
+        if emit:
+            self.dial.setValue(v)
         else:
-            # Smoked glass when unlit
-            lens = QRadialGradient(cx - 2, cy - 2, r * 1.2)
-            lens.setColorAt(0.0, QColor(75, 32, 35, 210))
-            lens.setColorAt(1.0, QColor(26, 13, 15, 230))
-            p.setPen(QPen(QColor("#4a2528"), 1.3))
-            p.setBrush(lens)
-            p.drawEllipse(int(cx - r), int(cy - r), int(2 * r), int(2 * r))
-            p.setPen(QColor("#8fa3b8"))
+            with QSignalBlocker(self.dial):
+                self.dial.setValue(v)
+            self.readout.setText(self.fmt_fn(self.value()))
 
-        f = p.font(); f.setPointSize(8); f.setBold(True); p.setFont(f)
-        p.drawText(0, 32, w, 15, Qt.AlignmentFlag.AlignCenter, self.text)
+    def value(self):
+        return self.dial.value()

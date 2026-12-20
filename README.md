@@ -50,29 +50,29 @@ Each of the three mixes has its own faders, mutes and master level. Choose **Mai
 
 ## Fat Channel and reverb
 
-Select Mic, Headset or Line below the mixer. Drag the divider to resize the editor. Edits take effect immediately. Drag a slider, double-click it to reset, or type a value in the adjacent box.
+Select **Mic**, **Headset** or **Line 3/4** in the top row of tabs below the mixer. The processing tab in the second row stays selected when you switch inputs. Drag the divider to resize the editor. Edits take effect immediately. Drag a slider, double-click it to reset, or type a value in the adjacent box.
 
 | Tab | Controls and behavior |
 | --- | --- |
-| Filter & gate | High-pass filter, gate or expander, threshold, range, attack, release and detector controls. |
+| Filter & Gate | High-pass filter, gate or expander, threshold, range, attack, release and detector controls. |
 | Compressor | Choose Studio, FET or Tube. Studio auto timing uses 10 ms attack and 150 ms release while retaining manual values. A 40 Hz key filter setting disables user filtering. |
 | Equalizer | Standard has four individually switchable bands. Vintage and Passive approximate their curves with two shelves and two peaks. Hover over frequency indices for Hz values. |
-| Output & reverb | Limiter and EQ/compressor order apply to the selected channel. Room Size / Decay and Pre-Delay are shared across inputs. |
+| Output & Reverb | Limiter and EQ/compressor order apply to the selected channel. Room Size / Decay and Pre-Delay are shared across inputs. |
 
 Switching **Type** retains edits per input until you load another preset or restart. Only active models are saved. Some DSP mappings were tested offline against Universal Control 5.1.1. An acknowledgement alone cannot confirm the resulting sound.
 
 ## Channel presets
 
-Choose a preset beside an input. For Mic or Headset, choose **Load device presets…** and reopen the menu after the scan to see presets in order of **Button**, **User**, **Factory**, then **Local**. The app remembers them until reconnect. Use **Save as → Load local preset…** to load a single channel from a file. An asterisk marks edits.
+Choose a preset beside an input. For Mic or Headset, choose **Load Device Presets** and reopen the menu after the scan to see presets in order of **Button**, **User**, **Factory**, then **Local**. The app remembers them until reconnect. Use **Save As → Load Local Preset** to load a single channel from a file. An asterisk marks edits.
 
 | Action | Effect |
 | --- | --- |
 | Choose Factory, User or a file | Apply compatible processing to the selected input. Unsupported compressor and EQ models and Voice FX are skipped. |
 | Choose Button | Recall one of the selected mic's two front-panel positions. The selection follows physical button changes. |
-| Save as → Save Local Preset… | Write a local JSON file under `~/.config/revelator_io44/presets/` in `Mic/`, `Headset/` or `Line/`. |
+| Save As → Save Local Preset | Write a local JSON file under `~/.config/revelator_io44/presets/` in `Mic/`, `Headset/` or `Line/`. |
 | Store | Save to one of six user slots for Mic or Headset. Factory slots are read-only. |
 | Assign | Select a front-panel position, apply the processing live and save an independent copy there. Later edits to a user slot do not update the button. |
-| Save as → Export Device Preset… | Export a device slot without recalling it. |
+| Save As → Export Device Preset | Export a device slot without recalling it. |
 
 **Assign changes live audio.** Button writes have been tested in simulation only. Presets with active Voice FX or unsupported processors can be stored but cannot be assigned. The app asks before overwriting an occupied destination and backs up readable device presets under `~/.config/revelator_io44/backups/`. It verifies device writes by reading the destination again. Allow a few seconds. If verification fails, reconnect and check the destination before retrying.
 
