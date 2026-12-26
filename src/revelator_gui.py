@@ -4,18 +4,19 @@ from pathlib import Path
 from revelator_library import ChannelLibrary, CHANNELS, validate, write_json
 import sys, os, json, struct
 from PyQt6.QtWidgets import (
-    QCheckBox, QDialogButtonBox, QFormLayout, QLineEdit, QMenu,
+    QDialogButtonBox, QFormLayout, QLineEdit, QMenu,
     QDialog, QFileDialog, QListWidget, QMessageBox, QSplitter, QScrollArea,
     QApplication, QMainWindow, QWidget, QVBoxLayout, QHBoxLayout,
     QLabel, QPushButton, QTabWidget, QGroupBox, QComboBox, QInputDialog, QFrame, QRadioButton, QButtonGroup
 )
-from PyQt6.QtCore import Qt, QTimer, QSignalBlocker, qVersion
-from PyQt6.QtGui import QIcon
+from PyQt6.QtCore import Qt, QTimer, QSignalBlocker, QSettings, qVersion
+from PyQt6.QtGui import QActionGroup, QIcon
 from revelator_presets import (SLOTS, read_button, read_slot, slot_label, slot_location, user_slots,
                                assign_button, store_preset, prepare_preset)
 from revelator_usb import RevelatorIO44
 from revelator_volume import VolumeService
-from revelator_widgets import ResetSlider, ChannelStrip, StudioKnob
+from revelator_theme import DARK_STYLE, FAT_CHANNEL_STYLE, REDUCTION_STYLE
+from revelator_widgets import ResetSlider, ChannelStrip, StudioKnob, PhantomLedButton
 from revelator_fatchannel import FatChannelPanel, channel_packets
 from revelator_dsp import build_reverb_payload
 
@@ -53,10 +54,13 @@ class RevelatorMainWindow(QMainWindow):
         self.masters: dict[int, ChannelStrip] = {}
         self.rev_sliders: dict[int, ResetSlider] = {}
 
+        self._device_session = False
+        self._restoring_mixer = False
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.timeout.connect(self._save_last_state)
 
+        self.preferences = QSettings(os.path.join(self.hw.config_dir, "ui.ini"), QSettings.Format.IniFormat)
         self._build_ui()
         self._refresh_presets()
         self._connect_device(initial=True)
@@ -73,6 +77,7 @@ class RevelatorMainWindow(QMainWindow):
         root = QWidget(); self.setCentralWidget(root)
         main_layout = QVBoxLayout(root)
 
+        self.status_style = ""
         self.status_lbl = QLabel("Status: Disconnected")
         self.status_lbl.setWordWrap(True)
         self.reconnect_btn = QPushButton("Reconnect USB")
@@ -102,6 +107,7 @@ class RevelatorMainWindow(QMainWindow):
             gl.setSpacing(4)
 
             controls = QWidget()
+            controls.setObjectName("inputControls")
             self.input_controls[in_id] = controls
             controls.setToolTip("Shared across all mixes")
             panel = QVBoxLayout(controls)
@@ -127,12 +133,13 @@ class RevelatorMainWindow(QMainWindow):
             for knob in (gk, rk, self.pan_knobs[hw_ch]):
                 panel.addWidget(knob, alignment=Qt.AlignmentFlag.AlignHCenter)
             if has_48v:
-                self.b48_1 = QCheckBox("+48V")
+                self.b48_1 = PhantomLedButton("+48V")
                 self.b48_1.toggled.connect(lambda v: (self._safe(lambda: self.hw.set_phantom_48v(0, v)), self._schedule_save()))
                 panel.addWidget(self.b48_1, alignment=Qt.AlignmentFlag.AlignHCenter)
             panel.addStretch()
 
             fb = QPushButton("FX On")
+            fb.setObjectName("fatBtn")
             fb.setToolTip("Click to bypass or enable Fat Channel processing")
             fb.setCheckable(True)
             fb.setChecked(True)
@@ -220,8 +227,31 @@ class RevelatorMainWindow(QMainWindow):
         sidebar.setFrameShape(QFrame.Shape.NoFrame)
         sidebar.setWidgetResizable(True)
         sidebar.setWidget(inputs)
-        sidebar.setMinimumWidth(inputs.minimumSizeHint().width() + sidebar.verticalScrollBar().sizeHint().width())
-        self.sidebar_split.addWidget(sidebar)
+        self.sidebar_scroll = sidebar
+        sidebar_panel = QWidget()
+        column = QVBoxLayout(sidebar_panel)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(sidebar, 1)
+        self.menu_button = QPushButton("Menu")
+        menu = QMenu(self.menu_button)
+        styling = menu.addAction("Custom Dark Theme")
+        styling.setCheckable(True)
+        styling.setChecked(self.preferences.value("custom_theme", False, type=bool))
+        styling.toggled.connect(self._toggle_theme)
+        startup = menu.addMenu("Startup")
+        group = QActionGroup(startup)
+        restore = self.preferences.value("restore_session", True, type=bool)
+        for label, use_app in (("Load from Device", False), ("Apply Last App Settings", True)):
+            action = startup.addAction(label)
+            group.addAction(action)
+            action.setCheckable(True)
+            action.setChecked(restore == use_app)
+            action.triggered.connect(lambda checked, value=use_app: self._set_startup(value))
+        menu.addSeparator()
+        menu.addAction("Reconnect USB", lambda: self._connect_device())
+        self.menu_button.setMenu(menu)
+        column.addWidget(self.menu_button, alignment=Qt.AlignmentFlag.AlignLeft)
+        self.sidebar_split.addWidget(sidebar_panel)
 
         self.tabs = QTabWidget()
         for bname, bid in self.BUSES:
@@ -231,6 +261,7 @@ class RevelatorMainWindow(QMainWindow):
                 self.strips[(cid, bid)] = st
                 tl.addWidget(st)
             sep = QFrame(); sep.setFrameShape(QFrame.Shape.VLine)
+            sep.setObjectName("masterSeparator")
             tl.addWidget(sep)
             mst = ChannelStrip("Master Out", bid, bid, self._on_master_change, stereo=True, is_master=True)
             self.masters[bid] = mst
@@ -272,8 +303,42 @@ class RevelatorMainWindow(QMainWindow):
         self.mixer_split.addWidget(self.fc_panel)
         self.mixer_split.setSizes([435, 420])
         self.sidebar_split.addWidget(self.mixer_split)
-        self.sidebar_split.setSizes([350, 1050])
         main_layout.addWidget(self.sidebar_split, 1)
+        self._apply_theme(styling.isChecked())
+        self.sidebar_split.setSizes([350, 1050])
+
+    def _set_status(self, message, color="#ff6b6b", bold=False):
+        self.status_style = ("font-weight: bold; " if bold else "") + f"color: {color};"
+        self.status_lbl.setStyleSheet(self.status_style if self.styleSheet() else "")
+        self.status_lbl.setText(message)
+
+    def _set_startup(self, restore):
+        self.preferences.setValue("restore_session", restore)
+        self.preferences.sync()
+
+    def _toggle_theme(self, enabled):
+        self._apply_theme(enabled)
+        self.preferences.setValue("custom_theme", enabled)
+        self.preferences.sync()
+
+    def _apply_theme(self, enabled):
+        self.setStyleSheet(DARK_STYLE if enabled else "")
+        self.fc_panel.setStyleSheet(FAT_CHANNEL_STYLE if enabled else "")
+        for graph in (self.fc_panel.graph, self.fc_panel.gate_graph):
+            graph.set_dark_theme(enabled)
+        self.fc_panel.reduction.setStyleSheet(REDUCTION_STYLE if enabled else "")
+        self.status_lbl.setStyleSheet(self.status_style if enabled else "")
+        self.preset_warning.setStyleSheet("color: #ffc361" if enabled else "")
+        for separator in self.findChildren(QFrame, "masterSeparator"):
+            separator.setStyleSheet("color: #3a404c;" if enabled else "")
+        for strip in (*self.strips.values(), *self.masters.values()):
+            strip.set_dark_theme(enabled)
+        for knob in self.findChildren(StudioKnob):
+            knob.set_dark_theme(enabled, knob in self.output_controls)
+        self.b48_1.set_dark_theme(enabled)
+        scroll = self.sidebar_scroll
+        scroll.setMinimumWidth(scroll.widget().minimumSizeHint().width() +
+                               scroll.verticalScrollBar().sizeHint().width())
 
     def _show_input_controls(self, index):
         # Each physical input has one set of controls shared by every bus.
@@ -288,7 +353,7 @@ class RevelatorMainWindow(QMainWindow):
         try:
             fn()
         except Exception as e:
-            self.status_lbl.setText(f"Status: {e}")
+            self._set_status(f"Status: {e}", bold=True)
 
     @staticmethod
     def _fmt_pan(v: int) -> str:
@@ -334,28 +399,38 @@ class RevelatorMainWindow(QMainWindow):
             self._send_strip(0, channel)
 
     def _on_strip_change(self, mix_id: int, input_id: int, db: float):
+        if self._restoring_mixer:
+            return
         self._send_strip(mix_id, input_id)
         self._schedule_save()
 
     def _on_master_change(self, mix_id: int, _key: int, db: float):
+        if self._restoring_mixer:
+            return
         for cid, bid in self.strips:
             if bid == mix_id:
                 self._send_strip(bid, cid)
         self._schedule_save()
 
     def _connect_device(self, initial: bool = False):
+        if not initial and self._save_timer.isActive():
+            self._save_timer.stop()
+            self._save_last_state()
         self.scan_timer.stop()
         self.scanned_channels.clear()
         self.scanning_channel = None
         self.bank.clear()
         self.overrides.clear()
         self._blend_percent = None
-        ok, msg = self.hw.connect(auto_init=True)
-        self.status_lbl.setText(f"Status: {msg}")
+        restore = self.preferences.value("restore_session", True, type=bool)
+        ok, msg = self.hw.connect(auto_init=restore)
+        self._set_status(f"Status: {msg}", "#3ddc84" if ok else "#ff6b6b", bold=True)
         self.reconnect_btn.setVisible(not ok)
+        if initial or ok:
+            self._device_session = not restore or not ok
         if ok:
             self._read_button_presets()
-            if os.path.exists(self.last_state_path):
+            if restore and os.path.exists(self.last_state_path):
                 with open(self.last_state_path) as saved:
                     self._apply_state_dict(json.load(saved))
             else:
@@ -389,7 +464,7 @@ class RevelatorMainWindow(QMainWindow):
         try:
             self.hw.select_mic_preset(channel, slot)
         except (OSError, RuntimeError, ValueError) as error:
-            self.status_lbl.setText(f"Status: {error}")
+            self._set_status(f"Status: {error}", bold=True)
             self._sync_mic_presets()
             return
         self._sync_mic_presets(selected=channel)
@@ -423,12 +498,16 @@ class RevelatorMainWindow(QMainWindow):
     def _update_meters(self):
         if not self.hw.connected and self.reconnect_btn.isHidden():
             self.scan_timer.stop()
-            self.status_lbl.setText("Status: USB disconnected")
+            self._set_status("Status: USB disconnected", bold=True)
             self.reconnect_btn.show()
             self._refresh_presets()
         self._sync_mic_presets()
         gain = self.hw.mic1_comp_gain if self.hw.connected else None
         self.fc_panel.update_reduction(gain, self.fat_btns[0].isChecked())
+        channel = self.fc_panel.cur_ch
+        meter = ("in_3", "in_4", "in_6")[channel]
+        level = max(self.hw.meters.get(meter, (0, 0))) if self.hw.connected else 0
+        self.fc_panel.update_input_meter(level, self.fat_btns[channel].isChecked())
         levels = self.hw.output_levels if self.hw.connected else None
         for index, knob in enumerate(self.output_controls):
             knob.setEnabled(levels is not None)
@@ -437,7 +516,10 @@ class RevelatorMainWindow(QMainWindow):
         if not self.hw.connected:
             return
         if levels is not None:
-            self._sync_blend(self.blend_knob.value())
+            if self._device_session and self._blend_percent is None:
+                self._blend_percent = self.blend_knob.value()
+            else:
+                self._sync_blend(self.blend_knob.value())
         m = self.hw.meters
         for (cid, bid), st in self.strips.items():
             l, r = m.get(f"in_{cid}", (0.0, 0.0))
@@ -489,7 +571,10 @@ class RevelatorMainWindow(QMainWindow):
                     self._set_fx_state(c, bool(on))
                     self._safe(lambda ch=c, v=bool(on): self.hw.set_fat_channel_enabled(ch, v))
 
-        self.b48_1.setChecked(bool(st.get("p48_1", False)))
+        if "p48_1" in st:
+            with QSignalBlocker(self.b48_1):
+                self.b48_1.setChecked(bool(st["p48_1"]))
+            self._safe(lambda: self.hw.set_phantom_48v(0, self.b48_1.isChecked()))
         ph_src = int(st.get("ph_src", 0))
         rb = self.ph_radios.get(ph_src)
         if rb:
@@ -502,14 +587,6 @@ class RevelatorMainWindow(QMainWindow):
                 self.rev_knobs[rid].setValue(int(round(float(db) * 10)), emit=False)
                 self._safe(lambda i=rid, d=float(db): self.hw.set_reverb_send(i, d))
 
-        mutes = st.get("mutes", {})
-        for k, db in st.get("mixer", {}).items():
-            c, b = map(int, k.split(":"))
-            strip = self.strips.get((c, b))
-            if strip:
-                strip.mute_btn.setChecked(bool(mutes.get(k, False)))
-                strip.slider.setValue(int(round(float(db) * 10)))
-
         rd = st.get("reverb_dsp")
         if isinstance(rd, dict):
             for rk in ("decay", "predelay"):
@@ -520,13 +597,28 @@ class RevelatorMainWindow(QMainWindow):
         if "fat_channels" in st:
             self.fc_panel.import_state(st["fat_channels"])
             self._restore_channels(st)
-        mmutes = st.get("master_mutes", {})
-        for b_s, db in st.get("masters", {}).items():
-            b = int(b_s)
-            mst = self.masters.get(b)
-            if mst:
-                mst.mute_btn.setChecked(bool(mmutes.get(b_s, False)))
-                mst.slider.setValue(int(round(float(db) * 10)))
+        # Set all faders before writing sends, including unchanged slider values.
+        self._restoring_mixer = True
+        try:
+            mutes = st.get("mutes", {})
+            for k, db in st.get("mixer", {}).items():
+                c, b = map(int, k.split(":"))
+                strip = self.strips.get((c, b))
+                if strip:
+                    strip.mute_btn.setChecked(bool(mutes.get(k, False)))
+                    strip.slider.setValue(int(round(float(db) * 10)))
+
+            mmutes = st.get("master_mutes", {})
+            for b_s, db in st.get("masters", {}).items():
+                b = int(b_s)
+                mst = self.masters.get(b)
+                if mst:
+                    mst.mute_btn.setChecked(bool(mmutes.get(b_s, False)))
+                    mst.slider.setValue(int(round(float(db) * 10)))
+        finally:
+            self._restoring_mixer = False
+        for cid, bid in self.strips:
+            self._send_strip(bid, cid)
 
     def _restore_channels(self, state):
         # Recall only explicitly applied or edited documents, never a legacy snapshot.
@@ -543,7 +635,7 @@ class RevelatorMainWindow(QMainWindow):
                 self.fc_panel.apply_channel(ch, state["fat_channels"][str(ch)],
                                             self._send_channel_packet, focus=False)
             except (OSError, ValueError, TypeError, KeyError, OverflowError, RuntimeError) as error:
-                self.status_lbl.setText(f"Could not restore {CHANNELS[ch]}: {error}")
+                self._set_status(f"Could not restore {CHANNELS[ch]}: {error}")
                 continue
             if ch in self.mic_presets:
                 self.displayed_slots[ch] = saved["slot"]
@@ -639,7 +731,7 @@ class RevelatorMainWindow(QMainWindow):
             self.scan_timer.stop()
             self.scanning_channel = None
             self._refresh_presets()
-            self.status_lbl.setText(f"Preset scan stopped at {slot}: {error}")
+            self._set_status(f"Preset scan stopped at {slot}: {error}")
 
     def _refresh_presets(self):
         for ch, combo in self.selectors.items():
@@ -733,7 +825,7 @@ class RevelatorMainWindow(QMainWindow):
         self._restore_selection(ch)
         self._schedule_save()
         detail = "Unchanged: " + ", ".join(missing) if missing else "Applied supported controls"
-        self.status_lbl.setText(f"{CHANNELS[ch]} · {detail}")
+        self._set_status(f"{CHANNELS[ch]} · {detail}", "#ffc361" if missing else "#3ddc84")
 
     def _send_channel_packet(self, packet):
         reply = self.hw.send_raw_payload(packet)
@@ -806,7 +898,7 @@ class RevelatorMainWindow(QMainWindow):
                     backup = Path(self.hw.config_dir) / "backups" / f"{stamp}-{'button' if button else 'user'}-{slot}.json"
                     write_json(backup, previous)
 
-            self.status_lbl.setText("Writing and verifying preset")
+            self._set_status("Writing and verifying preset", "#ffc361")
             self.status_lbl.repaint()
             QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
             try:
@@ -825,9 +917,9 @@ class RevelatorMainWindow(QMainWindow):
                 QApplication.restoreOverrideCursor()
             self._refresh_presets()
             self._schedule_save()
-            self.status_lbl.setText(f"Verified · {CHANNELS[ch]} · {destination.currentText().split(' · ')[0]}")
+            self._set_status(f"Verified · {CHANNELS[ch]} · {destination.currentText().split(' · ')[0]}", "#3ddc84")
         except (OSError, RuntimeError, ValueError, TypeError, KeyError, OverflowError) as error:
-            self.status_lbl.setText(f"{title} failed")
+            self._set_status(f"{title} failed")
             QMessageBox.warning(self, title, str(error))
         finally:
             if dialog is not None:
@@ -859,11 +951,13 @@ class RevelatorMainWindow(QMainWindow):
         self._schedule_save()
 
     def closeEvent(self, event):
+        save_on_close = self._save_timer.isActive() or not self._device_session
         self._save_timer.stop()
         self.scan_timer.stop()
         self.meter_timer.stop()
         try:
-            self._save_last_state()
+            if save_on_close:
+                self._save_last_state()
         except OSError as exc:
             print(f"Could not save mixer settings: {exc}", file=sys.stderr)
         self.hw.disconnect()

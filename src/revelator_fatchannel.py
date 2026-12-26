@@ -6,11 +6,11 @@ from PyQt6.QtWidgets import (
     QLabel, QPushButton, QScrollArea, QProgressBar, QComboBox
 )
 from PyQt6.QtCore import Qt, QSignalBlocker, pyqtSignal
-from revelator_widgets import ResetSlider
+from revelator_widgets import CompressorGraph, GateGraph, ResetSlider
 from revelator_dsp import (
     eq_model, model_eq_bands, build_processor_order, EQ_FREQUENCIES,
     build_hpf_packets, build_eq_band_packets,
-    build_compressor, compressor_model, build_gate_payload, build_limiter_payload
+    build_compressor, compressor_model, compressor_params, safe_compressor, build_gate_payload, build_limiter_payload
 )
 
 DEFAULT_FC_CHANNEL = {
@@ -230,6 +230,14 @@ class FatChannelPanel(QWidget):
         self.card = box
         self.band = None
 
+    def _graph_card(self, page, graph, index):
+        box = QGroupBox("Response")
+        page.insertWidget(index, box, 1)
+        layout = QVBoxLayout(box)
+        layout.setContentsMargins(5, 3, 5, 5)
+        layout.addWidget(graph)
+        return box
+
     def _toggle(self, title, field, default=0):
         button = QPushButton(title)
         button.setCheckable(True)
@@ -293,8 +301,7 @@ class FatChannelPanel(QWidget):
         section, band = self.section, self.band
         group, card = self.group, self.card
         parameter = f"{section}.{field}"
-        if display:
-            widget.setObjectName(parameter)
+        widget.setObjectName(parameter if display else "fatBtn")
         widget.setProperty("parameter", parameter)
         if display is None:
             def display(value):
@@ -315,6 +322,10 @@ class FatChannelPanel(QWidget):
                 doc["filter"]["hpf"] = self.hpf_memory[ch] if self.btn_hpf.isChecked() else 0
             else:
                 doc.setdefault(section, {})[field] = int(value) if isinstance(value, bool) else value / factor
+            if section == "comp":
+                self._refresh_curve()
+            elif section == "gate":
+                self._refresh_gate_curve()
             self._push_group(ch, group, band)
             self._mark_local_edit()
 
@@ -348,6 +359,8 @@ class FatChannelPanel(QWidget):
         self.s_gate_rng = self._number("Range", "range", -96, 0, -40, "dB")
         self._number("Attack", "attack", .1, 500, 5, "ms", 10)
         self._number("Release", "release", 1, 3000, 120, "ms")
+        self.gate_graph = GateGraph()
+        self.gate_card = self._graph_card(page, self.gate_graph, 2)
         self._card(page, "Gate Detector", "gate", "gate")
         self._toggle("Expander", "expander", 1)
         self._sidechain()
@@ -387,6 +400,8 @@ class FatChannelPanel(QWidget):
         self.reduction.setAccessibleName("Estimated compressor gain reduction")
         self.reduction.setToolTip("Mic 1 · Estimated from JaSt field 27 assuming linear gain · 0–30 dB")
         self.layout.addWidget(self.reduction)
+        self.graph = CompressorGraph()
+        self.comp_card = self._graph_card(page, self.graph, 1)
 
         page = self._page("Equalizer", "eq")
         self._card(page, "Parametric", "eq", "EQ", "standard")
@@ -432,6 +447,26 @@ class FatChannelPanel(QWidget):
     def _sync_timing(self):
         for widget in (*self.s_cp_att, *self.s_cp_rel):
             widget.setEnabled(not self.auto.isChecked())
+
+    def _refresh_gate_curve(self):
+        gate = self.presets[self.cur_ch].get("gate", {})
+        supported = gate.keys() >= {"on", "threshold", "range", "release"}
+        self.gate_card.setVisible(supported)
+        params = None
+        if supported and gate["on"]:
+            params = gate["range"], gate.get("expander", 1), gate["threshold"]
+        self.gate_graph.set_curve(params)
+
+    def update_input_meter(self, level, enabled):
+        self.graph.set_meter(level, enabled)
+        self.gate_graph.set_meter(level, enabled)
+
+    def _refresh_curve(self):
+        comp = self.presets[self.cur_ch].get("comp", {})
+        supported = compressor_model(comp) is not None
+        self.comp_card.setVisible(supported)
+        params = compressor_params(safe_compressor(comp))[2:] if supported and comp.get("on") else None
+        self.graph.set_curve(params)
 
     def update_reduction(self, gain, fx_enabled=True):
         if self.cur_ch != 0:
@@ -513,6 +548,9 @@ class FatChannelPanel(QWidget):
         self._loading_ui = True
         try:
             self.reduction.setVisible(ch == 0)
+            self.update_input_meter(0, True)
+            self._refresh_gate_curve()
+            self._refresh_curve()
             self.update_reduction(None)
             doc = self.presets[ch]
             _, missing = preset_fields(doc)

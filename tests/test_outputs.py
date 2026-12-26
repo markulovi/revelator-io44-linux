@@ -2,7 +2,7 @@ import os
 import struct
 import unittest
 from tempfile import TemporaryDirectory
-from unittest.mock import call, patch
+from unittest.mock import Mock, call, patch
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 from PyQt6.QtCore import Qt
@@ -11,6 +11,26 @@ from revelator_gui import QApplication, RevelatorMainWindow
 
 
 class OutputTest(unittest.TestCase):
+    def test_device_startup_only_requests_status(self):
+        from revelator_usb import RevelatorIO44
+
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home):
+            hw = RevelatorIO44()
+
+        def open_device():
+            hw.dev = Mock(bus=1, address=2)
+            hw.connected = True
+
+        with patch.object(hw, "open_control_interface", open_device), \
+                patch.object(hw, "_drain_in"), patch.object(hw, "_start_polling"), \
+                patch.object(hw, "init_dsp_from_capture") as init, \
+                patch.object(hw, "send_raw_payload", return_value=b"") as send:
+            ok, message = hw.connect(auto_init=False)
+            self.assertTrue(ok, message)
+            init.assert_not_called()
+            send.assert_called_once()
+            self.assertTrue(send.call_args.args[0].startswith(b"PteGlppA"))
+
     def test_mic_gain_from_status_packet(self):
         from revelator_usb import RevelatorIO44
 

@@ -102,7 +102,7 @@ def safe_compressor(c):
     return c
 
 
-def _compressor_params(c):
+def compressor_params(c):
     """Convert model settings to cpxt seconds, slope, knee, threshold and gain dB."""
     model = compressor_model(c)
     if model == "studio":
@@ -127,7 +127,7 @@ def _compressor_params(c):
 
 
 def build_compressor(ch, c):
-    attack, release, slope, knee, threshold, gain = _compressor_params(safe_compressor(c))
+    attack, release, slope, knee, threshold, gain = compressor_params(safe_compressor(c))
     freq = c.get("keyfilter", 40)
     listen = bool(c.get("keylisten"))
     detector = _key_filter(freq, math.sqrt(.5))

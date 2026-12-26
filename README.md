@@ -40,6 +40,8 @@ Unplug and reconnect the io44 so the new rule takes effect. Launch **Revelator C
 
 USB status appears below the headset source controls. After a disconnect, plug the interface back in and click **Reconnect USB**. Closing the window quits the app and releases USB. Minimize the window to keep the mixer running.
 
+Use **Menu → Custom Dark Theme** in the bottom-left corner to switch between the system appearance and the custom dark theme. The app remembers your choice.
+
 On KDE Plasma, the AppImage uses the system Plasma theme plugin when the installed Qt version matches the bundled version exactly. If the plugin is missing or the versions differ, the AppImage uses its bundled Qt defaults. The installed Python version of the app uses system Qt directly.
 
 ## Mixing and monitoring
@@ -49,6 +51,9 @@ Each of the three mixes has its own faders, mutes and master level. Choose **Mai
 * **Shared input controls** apply across mixes. Mic 1, Headset and stereo Line In 3/4 have gain, pan, reverb send and Fat Channel bypass. Mic 1 also has +48 V phantom power. The wheel adjusts gain and reverb in 0.1 dB steps. Double-click to restore the control's default, such as center for pan or off for reverb send.
 * **Monitor**, **Headphones** and **Mic ↔ Playback** follow the device and are excluded from session recall. Select **Main Out** as the headset source to hear the blend. At center, Mic 1 and Playback use their fader levels. Turning toward −100% attenuates Playback and turning toward +100% attenuates Mic 1. The app adjusts only those two Main Out sends. Keep it running to follow front-panel changes.
 * **Meters** show input, return and output levels with peak hold. The Mic 1 compressor meter estimates up to 30 dB of gain reduction from device status. Its calibration is provisional.
+* **Live bars** on both graphs show relative mixer input activity. The meter scale has no verified conversion to detector dB, so the bars cannot tell you whether the gate is open or the compressor is above threshold.
+* **Noise gate graph** shows how far Range lowers signals below the amber threshold. Expander mode previews a gradual 2:1 slope capped by Range. The ratio is illustrative.
+* **Compressor graph** plots input (horizontal) against estimated steady-state output (vertical) in dB. The dashed diagonal shows unity and the amber line marks threshold. Attack and release affect timing, so they leave the curve unchanged.
 
 ## Fat Channel and reverb
 
@@ -79,6 +84,13 @@ Choose a preset beside an input. For Mic or Headset, choose **Load Device Preset
 **Assign changes live audio.** Button writes have been tested in simulation only. Presets with active Voice FX or unsupported processors can be stored but cannot be assigned. The app asks before overwriting an occupied destination and backs up readable device presets under `~/.config/revelator_io44/backups/`. It verifies device writes by reading the destination again. Allow a few seconds. If verification fails, reconnect and check the destination before retrying.
 
 Channel presets leave mixer levels, gain, pan, phantom power, processing bypass, reverb sends and routing alone. The app saves these separately in `~/.config/revelator_io44/last_state.json`. It skips saved mic edits or selections if the physical button position changed or cannot be confirmed. On startup it converts legacy mixer presets into separate channel files, keeping originals and skipping existing destinations.
+
+### Startup settings
+
+Choose **Menu → Startup** to set what happens on the next launch or USB reconnect.
+
+- **Apply Last App Settings** (default) sends the saved session to the device, including mixer levels and phantom power. Monitor volume, headphone volume and blend follow the hardware.
+- **Load from Device** leaves device settings untouched. The panel reads mic gains, mic button presets and FX bypass, monitor and headphone levels, and blend. Other controls, including mixer faders and routing, show app values that may differ from the hardware. Closing without edits preserves the previous saved session.
 
 ### Read-only diagnostic
 

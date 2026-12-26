@@ -60,14 +60,13 @@ class RevelatorIO44:
             self._drain_in()
             if auto_init:
                 self.init_dsp_from_capture()
-            try:
-                self.set_voice_fx(0)
-            except Exception:
-                pass
-                # Only on Voice FX failure, unmute headphones and reset all three bus masters to unity.
-                self.set_phones_mute(False)
-                for b in (0, 1, 2):
-                    self.set_bus_master(b, 0.0)
+                try:
+                    self.set_voice_fx(0)
+                except Exception:
+                    # Only on Voice FX failure, unmute headphones and reset all three bus masters to unity.
+                    self.set_phones_mute(False)
+                    for b in (0, 1, 2):
+                        self.set_bus_master(b, 0.0)
             self.poll_once()
             self._start_polling()
             return True, f"Connected & Ready (Bus {dev.bus}, Addr {dev.address})"

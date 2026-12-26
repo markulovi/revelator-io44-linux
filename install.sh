@@ -11,6 +11,7 @@ mkdir -p "$APP_DIR" "$BIN_DIR" "$APPS_DIR" "$CONFIG_DIR/presets"
 
 cp src/*.py "$APP_DIR/"
 cp assets/revelator_icon.png "$APP_DIR/"
+cp -R assets/theme "$APP_DIR/"
 
 cat << 'WRAP' > "$BIN_DIR/revelator-control"
 #!/usr/bin/env bash

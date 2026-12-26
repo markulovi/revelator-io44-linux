@@ -32,6 +32,40 @@ class LayoutTest(unittest.TestCase):
         self.assertFalse(dial.isSliderDown())
         dial.close()
 
+    def test_theme_menu_stays_visible_and_remembers_choice(self):
+        app = QApplication.instance() or QApplication([])
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
+                patch.object(RevelatorMainWindow, "_connect_device"):
+            for expected in (False, True, False):
+                window = RevelatorMainWindow()
+                window.resize(1280, 480)
+                window.show()
+                app.processEvents()
+                button = window.menu_button
+                action = button.menu().actions()[0]
+                self.assertEqual(action.isChecked(), expected)
+                self.assertEqual(bool(window.styleSheet()), expected)
+                for knob in (*window.gain_knobs.values(), *window.rev_knobs.values(),
+                             *window.pan_knobs.values(), *window.output_controls):
+                    self.assertEqual(knob.dial.dark_theme, expected)
+                    self.assertEqual(knob.readout.isHidden(), expected)
+                self.assertTrue(button.isVisible())
+                self.assertGreater(button.y(), window.sidebar_scroll.geometry().bottom())
+                action.trigger()
+                app.processEvents()
+                self.assertEqual(bool(window.styleSheet()), not expected)
+                knob = window.pan_knobs[0]
+                self.assertEqual(knob.dial.height(), 48 if expected else 70)
+                self.assertEqual(knob.readout.isHidden(), not expected)
+                self.assertEqual(window.b48_1.dark_theme, not expected)
+                for graph in (window.fc_panel.graph, window.fc_panel.gate_graph):
+                    self.assertEqual(graph.dark_theme, not expected)
+                    self.assertEqual(graph.parentWidget().title(), "Response")
+                for widget in (window.fc_panel, window.fc_panel.reduction, window.masters[0]):
+                    self.assertEqual(bool(widget.styleSheet()), not expected)
+                window.hide()
+                window.deleteLater()
+
     def test_sidebar_resizes_independently(self):
         app = QApplication.instance() or QApplication([])
         with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
@@ -41,7 +75,7 @@ class LayoutTest(unittest.TestCase):
             window.show()
             app.processEvents()
             split = window.sidebar_split
-            sidebar = split.widget(0).widget()
+            sidebar = window.sidebar_scroll.widget()
             layout = sidebar.layout()
             status_index = layout.indexOf(window.status_lbl)
             self.assertGreater(status_index, 0)
@@ -116,6 +150,55 @@ class LayoutTest(unittest.TestCase):
             window.hide()
             window.deleteLater()
 
+    def test_startup_source_persists_and_device_mode_skips_writes(self):
+        from revelator_usb import RevelatorIO44
+
+        app = QApplication.instance() or QApplication([])
+        modes = []
+
+        def connect(hw, auto_init):
+            modes.append(auto_init)
+            hw.connected = True
+            hw.live_gain1 = 31.5
+            hw.output_levels = (0.25, 0.5, -0.2)
+            hw.preset_status = ((0, False), (2, True))
+            return True, "Connected"
+
+        def choices(window):
+            menu = window.menu_button.menu()
+            return next(a.menu() for a in menu.actions() if a.text() == "Startup").actions()
+
+        with TemporaryDirectory() as home, patch.dict(os.environ, HOME=home), \
+                patch.object(RevelatorIO44, "connect", connect), \
+                patch.object(RevelatorIO44, "send_raw_payload") as send, \
+                patch.object(RevelatorMainWindow, "_read_button_presets"), \
+                patch.object(QApplication, "quit"):
+            first = RevelatorMainWindow()
+            device, saved = choices(first)
+            self.assertTrue(saved.isChecked())
+            first.gain_knobs[0].setValue(120)
+            device.trigger()
+            self.assertFalse(saved.isChecked())
+            first.close()
+            send.reset_mock()
+
+            second = RevelatorMainWindow()
+            device, saved = choices(second)
+            self.assertTrue(device.isChecked())
+            self.assertEqual(second.gain_knobs[0].value(), 315)
+            self.assertEqual(second.blend_knob.value(), -20)
+            self.assertFalse(second.fat_btns[0].isChecked())
+            saved.trigger()
+            second.close()
+            send.assert_not_called()
+
+            with patch.object(RevelatorIO44, "set_mixer_send") as mixer:
+                third = RevelatorMainWindow()
+                self.assertEqual(modes, [True, False, True])
+                self.assertEqual(third.gain_knobs[0].value(), 120)
+                self.assertEqual(mixer.call_count, len(third.strips))
+                third.close()
+
     def test_reconnect_after_usb_loss(self):
         import errno
         import usb.core
@@ -133,6 +216,8 @@ class LayoutTest(unittest.TestCase):
             window = RevelatorMainWindow()
             self.assertTrue(window.reconnect_btn.isHidden())
             self.assertFalse(window.scan_timer.isActive())
+            menu = window.menu_button.menu()
+            actions = {action.text(): action for action in menu.actions()}
             lost = usb.core.USBError("Device removed", errno=errno.ENODEV)
             with patch.object(window.hw, "poll_once", side_effect=lost):
                 window.hw._start_polling()
@@ -144,7 +229,7 @@ class LayoutTest(unittest.TestCase):
                 window.reconnect_btn.click()
                 self.assertFalse(window.reconnect_btn.isHidden())
                 self.assertIn("USB error", window.status_lbl.text())
-            window.reconnect_btn.click()
+            actions["Reconnect USB"].trigger()
             self.assertTrue(window.reconnect_btn.isHidden())
             self.assertFalse(window.scan_timer.isActive())
             window.deleteLater()
